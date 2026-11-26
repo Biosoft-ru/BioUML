@@ -342,7 +342,59 @@ public class SecurityManager
         return new Permission(0, username, sessionId, currentTime + timeLimit);
     }
 
-    public static Permission commonLoginViaOtherSession( 
+    /**
+     * Re-authorize the current session's user with the stored credentials and refresh its permissions in place.
+     * Use after granting the user new permissions (e.g. a new project group) when the client cannot log in again.
+     * @return true if the permissions were reloaded
+     */
+    public static boolean reloadCurrentUserPermissions()
+    {
+        UserPermissions current = getCurrentUserPermission();
+        if( current == null || current.getUser() == null || current.getUser().isEmpty() )
+            return false;
+        try
+        {
+            UserPermissions fresh = securityProvider.reauthorize( current );
+            if( fresh == null )
+                return false;
+            current.refreshFrom( fresh );
+            // Aliased sessions can share the same UserPermissions instance.
+            sessionToPermission.forEach( (session, permissions) -> {
+                if( permissions == current )
+                    clearAdministratorScriptScope( session );
+            } );
+            return true;
+        }
+        catch( Exception e )
+        {
+            log.log( Level.WARNING, "Cannot reload permissions for " + current.getUser(), e );
+            return false;
+        }
+    }
+
+    /**
+     * Add a permission to all sessions of the given user. Use after granting a user new permissions
+     * when the change must be visible to the user's other sessions (e.g. a web UI session) without
+     * them logging in again.
+     * @param user the user name
+     * @param path the path to grant permission for
+     * @param permission the permission to grant
+     */
+    public static void addUserPermission(String user, String path, Permission permission)
+    {
+        if( user == null || user.isEmpty() || path == null || permission == null )
+            return;
+        sessionToPermission.forEach( (session, permissions) -> {
+            if( user.equalsIgnoreCase( permissions.getUser() ) )
+            {
+                permissions.getDbToPermission().put( path, permission );
+                if( "/".equals( path ) )
+                    clearAdministratorScriptScope( session );
+            }
+        } );
+    }
+
+    public static Permission commonLoginViaOtherSession(
          String otherSessionId, String remoteAddress, boolean bRemoveOther ) throws SecurityException
     {
         long currentTime = System.currentTimeMillis();
@@ -397,6 +449,10 @@ public class SecurityManager
             if( userPermissions != null )
             {
                 userPermissions.setDead(true);
+                sessionToPermission.forEach( (session, permissions) -> {
+                    if( permissions == userPermissions )
+                        clearAdministratorScriptScope( session );
+                } );
                 removeThreadFromSessionRecord();
                 cleanSessionToPermissionMap(System.currentTimeMillis());
             }
@@ -434,6 +490,8 @@ public class SecurityManager
                 for( String dcName : permissionsToDelete )
                 {
                     dbToPermission.remove(dcName);
+                    if( "/".equals( dcName ) )
+                        clearAdministratorScriptScope( sessionId );
                 }
                 if( dbToPermission.size() == 0 && ps.isExpired() && !threadToSession.containsValue( sessionId ) )
                 {
@@ -683,24 +741,6 @@ public class SecurityManager
         }
     }
 
-    /**
-     * Add a permission to all sessions of the given user. Use after granting a user new permissions
-     * when the change must be visible to the user's other sessions (e.g. a web UI session) without
-     * them logging in again.
-     * @param user the user name
-     * @param path the path to grant permission for
-     * @param permission the permission to grant
-     */
-    public static void addUserPermission(String user, String path, Permission permission)
-    {
-        if( user == null || user.isEmpty() || path == null || permission == null )
-            return;
-        sessionToPermission.forEach( (session, permissions) -> {
-            if( user.equalsIgnoreCase( permissions.getUser() ) )
-                permissions.getDbToPermission().put( path, permission );
-        } );
-    }
-
     /** Resolve root ADMIN from the authenticated session, excluding internal privilege overrides. */
     public static Permission getSessionAdministratorPermission()
     {
@@ -719,26 +759,6 @@ public class SecurityManager
         {
             log.log( Level.WARNING, "Cannot check administrator permission for the current session", e );
             return null;
-        }
-    }
-
-    /** Root ADMIN of the authenticated user, independent of test mode and privileged server threads. */
-    public static synchronized boolean isSessionUserAdmin()
-    {
-        String session = getSession();
-        UserPermissions user = sessionToPermission.get( session );
-        if( SYSTEM_SESSION.equals( session ) || securityProvider == null || user == null || user.isExpired() || user.isDead()
-                || user.getUser() == null || user.getUser().isEmpty() )
-            return false;
-        try
-        {
-            Permission root = getUserPermission( session, "/", false );
-            return root != null && root.isAllowed( Permission.ADMIN );
-        }
-        catch( RuntimeException e )
-        {
-            log.log( Level.WARNING, "Cannot check administrator permission for the current session", e );
-            return false;
         }
     }
 
@@ -784,6 +804,8 @@ public class SecurityManager
             {
                 Permission permission = authorize(dbName, permissions, entry.getKey());
                 dbToPermission.put(dbName, permission);
+                if( "/".equals( dbName ) )
+                    clearAdministratorScriptScope( entry.getKey() );
             }
         }
 
@@ -811,6 +833,15 @@ public class SecurityManager
         Hashtable<String, Permission> dbToPermission = userPermissions.getDbToPermission();
         Permission permission = authorize(path, userPermissions, sessionId);
         dbToPermission.put(path, permission);
+        if( "/".equals( path ) )
+            clearAdministratorScriptScope( sessionId );
+    }
+
+    private static void clearAdministratorScriptScope(String session)
+    {
+        SessionCache cache = SessionCacheManager.getSessionCache( session );
+        if( cache != null )
+            cache.setAdministratorScriptScope( null );
     }
 
     public static boolean isProductAvailable(String productName)
