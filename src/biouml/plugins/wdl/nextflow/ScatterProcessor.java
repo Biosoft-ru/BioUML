@@ -1,7 +1,9 @@
 package biouml.plugins.wdl.nextflow;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import biouml.model.Compartment;
 import biouml.model.Diagram;
 import biouml.model.Node;
@@ -97,6 +99,8 @@ public class ScatterProcessor extends NextFlowVelocityHelper
     private void printExpressionInCycle(Node node, List<Node> contextNodes, StringBuilder sb, String contextName)
     {
         String name = getName( node );
+        if( name.endsWith( "_wrapped" ) && contextNodes.contains( node ) )
+            return;
         sb.append( "\n " );
         if( name.endsWith( "_collected" ) )
         {
@@ -123,8 +127,8 @@ public class ScatterProcessor extends NextFlowVelocityHelper
         sb.append( ")" );
         contextNodes.add( node );
     }
-    private void printConditionalCollectedExpression(Node node, List<Node> parentContextNodes, StringBuilder sb, String parentContextName,
-            String conditionalContextName)
+    private void printConditionalCollectedExpression(Node node, List<Node> parentContextNodes, List<Node> conditionalContextNodes,
+            StringBuilder sb, String parentContextName, String conditionalContextName)
     {
         String name = getName( node );
         /*
@@ -138,6 +142,8 @@ public class ScatterProcessor extends NextFlowVelocityHelper
         sb.append( collectedValueName );
         sb.append( " = " );
         sb.append( getExpression( node ) );
+        if( isScatterCollection( node ) )
+            sb.append( ".flatMap { it }" );
         /*
          * Restore missing rows into parent context.
          */
@@ -151,8 +157,21 @@ public class ScatterProcessor extends NextFlowVelocityHelper
         sb.append( conditionalContextName );
         sb.append( ")" );
         /*
-         * From now on result_collected is represented
-         * inside parent context.
+         * Keep the collected value in the conditional context as well:
+         * subsequent calls inside the if must receive the value for the
+         * current outer scatter iteration, not a channel of all results.
+         */
+        sb.append( "\n " );
+        sb.append( conditionalContextName );
+        sb.append( " = addValue(" );
+        sb.append( conditionalContextName );
+        sb.append( ", " );
+        sb.append( collectedValueName );
+        sb.append( ")" );
+        conditionalContextNodes.add( node );
+        /*
+         * The parent context also carries the collected value, including
+         * the missing rows restored by addConditionalValue().
          */
         parentContextNodes.add( node );
         /*
@@ -176,6 +195,10 @@ public class ScatterProcessor extends NextFlowVelocityHelper
     }
     private void printWrapperInCycle(Node node, List<Node> contextNodes, StringBuilder sb, String condition, String contextName)
     {
+        // A simple wrapper may already have been emitted with its call.
+        if( contextNodes.contains( node ) )
+            return;
+
         String name = getName( node );
         String expression = WorkflowUtil.getExpression( node );
         List<Node> sources = WorkflowUtil.getSources( node ).toList();
@@ -291,19 +314,31 @@ public class ScatterProcessor extends NextFlowVelocityHelper
         sb.append( " )" );
         addCallOutputsToContext( call, contextNodes, sb, condition == null ? null : contextName, parentContextName );
     }
-    //    private String printInputInCycle(Node input, List<Node> contextNodes)
-    //    {
-    //        return printInputInCycle( input, contextNodes, "context" );
-    //    }
+    
     private String printInputInCycle(Node input, List<Node> contextNodes, String contextName)
     {
         String expression = prepareExpression( getCallEmit( input ), contextNodes );
+
+        for( Node source : WorkflowUtil.getSources( input ) )
+        {
+            if( contextNodes.contains( source ) )
+                continue;
+
+            if( !isExpression( source ) )
+                continue;
+
+            String sourceExpression = WorkflowUtil.getExpression( source );
+
+            if( sourceExpression != null && sourceExpression.trim().endsWith( ".toList()" ) )
+            {
+                String name = getName( source );
+                expression = renameVariable( expression, name, name + ".getVal()" );
+            }
+        }
+
         return printContextMap( expression, contextNodes, contextName );
     }
-    private String printContextMap(String expression, List<Node> contextNodes)
-    {
-        return printContextMap( expression, contextNodes, "context" );
-    }
+    
     private String printContextMap(String expression, List<Node> contextNodes, String contextName)
     {
         return "calcInScatter(" + contextName + ") { " + getContextArguments( contextNodes ) + " -> " + expression + " }";
@@ -318,88 +353,106 @@ public class ScatterProcessor extends NextFlowVelocityHelper
         List<Node> outputs = WorkflowUtil.getOutputs( call );
         if( outputs.isEmpty() )
             return;
-        if( outputs.size() == 1 )
-        {
-            String outputChannel = getCallOutputChannel( call, outputs.get( 0 ) );
-            if( conditionalContext == null )
-            {
-                sb.append( "\n " );
-                sb.append( parentContextName );
-                sb.append( " = addValue(" );
-                sb.append( parentContextName );
-                sb.append( ", " );
-                sb.append( outputChannel );
-                sb.append( ")" );
-            }
-            else
-            {
-                sb.append( "\n " );
-                sb.append( parentContextName );
-                sb.append( " = addConditionalValue(" );
-                sb.append( parentContextName );
-                sb.append( ", " );
-                sb.append( outputChannel );
-                sb.append( ", " );
-                sb.append( conditionalContext );
-                sb.append( ")" );
-            }
-        }
-        else
-        {
-            String outputChannels = StreamEx.of( outputs ).map( output -> getCallOutputChannel( call, output ) ).joining( ", " );
-            if( conditionalContext == null )
-            {
-                sb.append( "\n " );
-                sb.append( parentContextName );
-                sb.append( " = addValues(" );
-                sb.append( parentContextName );
-                sb.append( ", [" );
-                sb.append( outputChannels );
-                sb.append( "])" );
-            }
-            else
-            {
-                sb.append( "\n " );
-                sb.append( parentContextName );
-                sb.append( " = addConditionalValues(" );
-                sb.append( parentContextName );
-                sb.append( ", [" );
-                sb.append( outputChannels );
-                sb.append( "], " );
-                sb.append( conditionalContext );
-                sb.append( ")" );
-            }
-        }
-        /*
-         * Outputs are now represented inside parent context.
-         */
-        contextNodes.addAll( outputs );
-        /*
-         * Restore standalone output channels.
-         *
-         * Example:
-         *
-         * make_file_deep_outfile =
-         *     calcInScatter(context) {
-         *         i_v,make_file_deep_outfile_v ->
-         *             make_file_deep_outfile_v
-         *     }
-         *
-         * This keeps old generated expressions such as
-         *
-         * make_file_deep_outfile.toList()
-         *
-         * working.
-         */
+
+        List<Node> contextOutputs = new ArrayList<>();
+        List<String> channels = new ArrayList<>();
         for( Node output : outputs )
         {
-            String outputName = getCallName( call ) + "_" + getName( output );
+            String channel = getCallOutputChannel( call, output );
+            Node wrapper = getDirectWrapper( call, output );
+            if( wrapper == null )
+            {
+                contextOutputs.add( output );
+                channels.add( channel );
+                continue;
+            }
+
+            // Apply the wrapper before inserting the result into the context.
+            // For a conditional call, keep the mapped channel separate from
+            // the channel reconstructed with missing rows below.
+            String name = getName( wrapper );
+            String mappedName = conditionalContext == null ? name : name + "_mapped";
+            String expression = WorkflowUtil.getExpression( wrapper );
+            if( conditionalContext != null )
+                expression = "(x1 != \"NO_VALUE\") ? (" + expression + ") : \"NO_VALUE\"";
+
+            sb.append( "\n " );
+            sb.append( mappedName );
+            sb.append( " = " );
+            sb.append( channel );
+            sb.append( ".map { x1 -> " );
+            sb.append( expression );
+            sb.append( " }" );
+            contextOutputs.add( wrapper );
+            channels.add( mappedName );
+        }
+
+        boolean single = contextOutputs.size() == 1;
+        sb.append( "\n " );
+        sb.append( parentContextName );
+        sb.append( " = " );
+        if( conditionalContext == null )
+            sb.append( single ? "addValue(" : "addValues(" );
+        else
+            sb.append( single ? "addConditionalValue(" : "addConditionalValues(" );
+        sb.append( parentContextName );
+        sb.append( ", " );
+        if( !single )
+            sb.append( "[" );
+        sb.append( String.join( ", ", channels ) );
+        if( !single )
+            sb.append( "]" );
+        if( conditionalContext != null )
+        {
+            sb.append( ", " );
+            sb.append( conditionalContext );
+        }
+        sb.append( ")" );
+
+        contextNodes.addAll( contextOutputs );
+
+        // Restore standalone output channels. An unconditional direct wrapper
+        // already provides the correctly ordered standalone channel.
+        for( Node output : contextOutputs )
+        {
+            boolean directWrapper = !outputs.contains( output );
+            if( directWrapper && conditionalContext == null )
+                continue;
+
+            String outputName = directWrapper ? getName( output ) : getCallName( call ) + "_" + getName( output );
             sb.append( "\n " );
             sb.append( outputName );
             sb.append( " = " );
             sb.append( printContextMap( getContextArgumentName( output ), contextNodes, parentContextName ) );
         }
     }
+
+    private Node getDirectWrapper(Compartment call, Node output)
+    {
+        List<Node> targets = output.edges().filter( edge -> edge.getInput().equals( output ) )
+                .map( edge -> edge.getOtherEnd( output ) ).distinct().toList();
+        if( targets.size() != 1 )
+            return null;
+
+        Node wrapper = targets.get( 0 );
+        if( !isExpression( wrapper ) || wrapper.getCompartment() != call.getCompartment()
+                || !getName( wrapper ).equals( getCallName( call ) + "_" + getName( output ) + "_wrapped" ) )
+            return null;
+
+        // Do not optimize wrappers depending on multiple outputs or other
+        // values, or outputs that are also consumed directly elsewhere.
+        List<Node> sources = WorkflowUtil.getSources( wrapper ).toList();
+        if( sources.size() != 1 || !sources.get( 0 ).equals( output ) )
+            return null;
+
+        String wrappedSources = wrapper.getAttributes().getValueAsString( "wrappedSources" );
+        if( wrappedSources != null && !wrappedSources.isEmpty() && !wrappedSources.trim().equals( getName( output ) ) )
+            return null;
+
+        String expression = WorkflowUtil.getExpression( wrapper );
+        return expression != null && !expression.trim().isEmpty() ? wrapper : null;
+    }
+
     private String getCallOutputChannel(Compartment call, Node output)
     {
         String resultName = WorkflowUtil.getResultName( call );
@@ -445,6 +498,8 @@ public class ScatterProcessor extends NextFlowVelocityHelper
                 String name = getName( node );
                 if( name.endsWith( "_wrapped" ) )
                 {
+                    if( contextNodes.contains( node ) )
+                        continue;
                     sb.append( "\n " );
                     printWrapperInCycle( node, contextNodes, sb, condition, parentContextName );
                     continue;
@@ -498,21 +553,41 @@ public class ScatterProcessor extends NextFlowVelocityHelper
                 cycleNames.add( getCycleName( (Compartment)node ) );
             }
         }
+        /*
+         * The diagram can contain two nodes with the same collected name:
+         * collectScatter(...) for the nested scatter and a later, flat
+         * channel.toList() node. Only the first is meaningful here.
+         * Prefer collectScatter even if orderCallsScatters() returns the
+         * duplicate toList() node first.
+         */
+        Map<String, Node> collectedNodes = new LinkedHashMap<>();
+        for( Node node : nodes )
+        {
+            if( isExpression( node ) && getName( node ).endsWith( "_collected" ) )
+            {
+                String name = getName( node );
+                Node previous = collectedNodes.get( name );
+                if( previous == null || ( !isScatterCollection( previous ) && isScatterCollection( node ) ) )
+                    collectedNodes.put( name, node );
+            }
+        }
         for( Node node : nodes )
         {
             if( isExpression( node ) )
             {
                 String name = getName( node );
-                /*
-                 * collect node created earlier by createCollect()
-                 */
                 if( name.endsWith( "_collected" ) )
                 {
-                    printConditionalCollectedExpression( node, parentContextNodes, sb, parentContextName, conditionalContextName );
+                    if( collectedNodes.get( name ) != node )
+                        continue;
+                    printConditionalCollectedExpression( node, parentContextNodes, conditionalContextNodes, sb,
+                            parentContextName, conditionalContextName );
                     continue;
                 }
                 if( name.endsWith( "_wrapped" ) )
                 {
+                    if( conditionalContextNodes.contains( node ) )
+                        continue;
                     sb.append( "\n " );
                     printWrapperInCycle( node, conditionalContextNodes, sb, null, conditionalContextName );
                     continue;
@@ -565,6 +640,48 @@ public class ScatterProcessor extends NextFlowVelocityHelper
                 printConditionalInCycle( (Compartment)node, conditionalContextNodes, sb, conditionals, conditionalContextName );
             }
         }
+
+        // Restore values that were produced only in the conditional context.
+        List<Node> localNodes = new ArrayList<>( conditionalContextNodes );
+        localNodes.removeAll( parentContextNodes );
+        if( !localNodes.isEmpty() )
+        {
+            // Match the parent context's columns without re-evaluating the condition.
+            String selectedContextName = conditionalContextName + "_selected";
+            sb.append( "\n " );
+            sb.append( selectedContextName );
+            sb.append( " = " );
+            sb.append( printContextMap( "[" + getContextArguments( parentContextNodes ) + "]",
+                    conditionalContextNodes, conditionalContextName ) );
+
+            String valueChannels = StreamEx.of( localNodes ).map( node ->
+                    isCall( node.getCompartment() ) ? getCallName( node.getCompartment() ) + "_" + getName( node ) : getName( node ) )
+                    .joining( ", " );
+            sb.append( "\n " );
+            sb.append( parentContextName );
+            sb.append( " = addConditionalValues(" );
+            sb.append( parentContextName );
+            sb.append( ", [" );
+            sb.append( valueChannels );
+            sb.append( "], " );
+            sb.append( selectedContextName );
+            sb.append( ")" );
+            parentContextNodes.addAll( localNodes );
+
+            for( Node node : localNodes )
+            {
+                String name = isCall( node.getCompartment() ) ? getCallName( node.getCompartment() ) + "_" + getName( node ) : getName( node );
+                sb.append( "\n " );
+                sb.append( name );
+                sb.append( " = " );
+                sb.append( printContextMap( getContextArgumentName( node ), parentContextNodes, parentContextName ) );
+            }
+        }
+    }
+    private boolean isScatterCollection(Node node)
+    {
+        String expression = getExpression( node );
+        return expression != null && expression.trim().startsWith( "collectScatter(" );
     }
     private String prepareExpression(String expression, List<Node> contextNodes)
     {
