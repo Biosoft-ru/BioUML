@@ -1812,9 +1812,11 @@ def callContext(closure, values)
     return result.call()
 }
 
-def createScatter(values)
+def createScatter(array)
 {
-    return toChannel(values).map { value -> [value] }
+    if (array instanceof groovyx.gpars.dataflow.DataflowReadChannel)
+        return array.flatMap { values -> values.collect { value -> [value] } }
+    return toChannel(array).map { value -> [value] }
 }
 
 def calcInScatter(context, mapper)
