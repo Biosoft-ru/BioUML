@@ -1149,17 +1149,12 @@ public class NextFlowPreprocessor
             return;
 
         List<Compartment> cycles = new ArrayList<>();
-        List<Compartment> conditionals = new ArrayList<>();
 
         for( Compartment compartment : compartments )
         {
             if( WorkflowUtil.isCycle( compartment ) )
             {
                 cycles.add( compartment );
-            }
-            else if( WorkflowUtil.isConditional( compartment ) )
-            {
-                conditionals.add( compartment );
             }
         }
 
@@ -1245,43 +1240,32 @@ public class NextFlowPreprocessor
 
 
         /*
-         * Normally collect expression is created near target.
-         *
-         * But if source leaves a conditional and there is a nested
-         * scatter inside that conditional, the collected expression
-         * must remain INSIDE the conditional.
-         *
-         * Otherwise ScatterProcessor will never see it while
-         * processing:
-         *
-         *     if (...) {
-         *         scatter (...) {
-         *             ...
-         *         }
-         *
-         *         result_collected = ...
-         *     }
-         *
-         * and therefore cannot call addConditionalValue().
+         * Compartments are ordered from source to target (inside out).
+         * Only an if enclosing a crossed scatter can own the collect node.
+         * An if inside the innermost scatter has already been handled by
+         * addConditionalValue() and must not wrap the collect expression.
          */
         Compartment parent;
         Compartment nativeConditional = null;
         Compartment outerNativeConditional = null;
+        Compartment scatterConditional = null;
 
-        if( cycles.size() == 1 )
+        boolean passedCycle = false;
+        for( Compartment compartment : compartments )
         {
-            // Compartments are ordered from source to target (inside out).
-            // Only a native if enclosing the scatter needs a channel initializer.
-            boolean passedCycle = false;
-            for( Compartment compartment : compartments )
+            if( WorkflowUtil.isCycle( compartment ) )
+                passedCycle = true;
+            else if( passedCycle && WorkflowUtil.isConditional( compartment ) )
             {
-                if( WorkflowUtil.isCycle( compartment ) )
-                    passedCycle = true;
-                else if( passedCycle && WorkflowUtil.isConditional( compartment ) && !WorkflowUtil.isInCycle( compartment ) )
+                if( !WorkflowUtil.isInCycle( compartment ) )
                 {
                     if( nativeConditional == null )
                         nativeConditional = compartment;
                     outerNativeConditional = compartment;
+                }
+                else
+                {
+                    scatterConditional = compartment;
                 }
             }
         }
@@ -1290,18 +1274,10 @@ public class NextFlowPreprocessor
         {
             parent = nativeConditional;
         }
-        else if( !conditionals.isEmpty() && cycles.size() > 1 )
+        else if( scatterConditional != null && cycles.size() > 1 )
         {
-            /*
-             * The conditional crossed by this link becomes
-             * the owner of result_collected.
-             *
-             * For the current test this is the compartment
-             * corresponding to:
-             *
-             *     if (i == 2)
-             */
-            parent = conditionals.get( conditionals.size() - 1 );
+            // Preserve the existing handling of scatter -> if -> scatter.
+            parent = scatterConditional;
         }
         else
         {
