@@ -1076,47 +1076,34 @@ def saveOutputs(outputs, outputDirectory, isWSL)
 
     outputs.each { output ->
 
-        output.channel.subscribe { value ->
+        output.channel.subscribe(
+            onNext: { value -> values[output.name] = value },
+            onComplete: {
+                if (counter.incrementAndGet() == outputs.size())
+                {
+                    def outputDir = java.nio.file.Path.of(outputDirectory).toAbsolutePath().normalize()
 
-            values[output.name] = value
+                    java.nio.file.Files.createDirectories(outputDir)
 
-            if (counter.incrementAndGet() == outputs.size())
-            {
-                def outputDir = java.nio.file.Path.of(outputDirectory)
-                    .toAbsolutePath()
-                    .normalize()
+                    def result = new LinkedHashMap()
 
-                java.nio.file.Files.createDirectories(outputDir)
+                    outputs.each { item ->
+                        def outputValue = values[item.name]
 
-                def result = new LinkedHashMap()
+                        if (item.type in ["String", "String?"] && outputValue != null)
+                            outputValue = wdl_to_string(outputValue)
 
-                outputs.each { item ->
+                        result[item.name] = [
+                            type: item.type,
+                            value: outputValue == null ? null : serializeOutputValue(outputValue,outputDir,isWSL)
+                        ]
+                    }
 
-                def outputValue  = values[item.name]
-
-                if (item.type in ["String", "String?"] && outputValue  != null)
-                   outputValue  = wdl_to_string(outputValue )
-
-                result[item.name] = [
-                   type: item.type,
-                   value: serializeOutputValue(
-                      outputValue,
-                      outputDir,
-                     isWSL
-                   )
-                ]
-           }
-
-                def json = groovy.json.JsonOutput.prettyPrint(
-                    groovy.json.JsonOutput.toJson(result)
-                )
-
-                java.nio.file.Files.writeString(
-                    outputDir.resolve("outputs.json"),
-                    json
-                )
+                    def json = groovy.json.JsonOutput.prettyPrint( groovy.json.JsonOutput.toJson(result) )
+                    java.nio.file.Files.writeString( outputDir.resolve("outputs.json"), json )
+                }
             }
-        }
+        )
     }
 }
 
