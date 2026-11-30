@@ -13,6 +13,18 @@ public final class McpRequestContext
 {
 	private static final ThreadLocal<String> PUBLIC_ORIGIN = new ThreadLocal<>();
 
+	private static final ThreadLocal<String> AUTHENTICATED_USER = new ThreadLocal<>();
+
+	public static void setAuthenticatedUser( String user )
+	{
+		AUTHENTICATED_USER.set( user );
+	}
+
+	public static String getAuthenticatedUser()
+	{
+		return AUTHENTICATED_USER.get();
+	}
+
 	private McpRequestContext()
 	{
 	}
@@ -36,5 +48,6 @@ public final class McpRequestContext
 	public static void clear()
 	{
 		PUBLIC_ORIGIN.remove();
+		AUTHENTICATED_USER.remove();
 	}
 }

@@ -687,6 +687,10 @@ public final class McpAnalysisSupport
 			return McpEnvelope.error( McpConstants.CODE_INTERNAL, "parameter validation error: " + e.getClass().getSimpleName() + ": " + e.getMessage() );
 		}
 
+		McpEnvelope quotaError = McpAnalysisQuota.check();
+		if ( quotaError != null )
+			return quotaError;
+
 		// as if the user had opened the output's project: the run is journalled there and sees it as the current project
 		McpProjectContext.useProjectOf( bean );
 
@@ -1229,6 +1233,10 @@ public final class McpAnalysisSupport
 		if ( !( method instanceof AnalysisMethodSupport ) )
 			return McpEnvelope.error( McpConstants.CODE_INTERNAL, "stored analysis is not runnable: " + ( method == null ? "null" : method.getClass().getName() ) );
 		AnalysisMethodSupport<?> support = (AnalysisMethodSupport<?>) method;
+		McpEnvelope quotaError = McpAnalysisQuota.check();
+		if ( quotaError != null )
+			return quotaError;
+
 		McpProjectContext.useProjectOf( support.getParameters() );
 		if ( sync )
 		{

@@ -51,6 +51,7 @@ public class RemoteSecurityProvider implements SecurityProvider
     protected String serverName;
     protected String biostoreLink;
     protected BiostoreConnector biostore;
+    private AnalysisQuotaClient analysisQuotaClient;
 
     @Override
     public void init(Properties properties)
@@ -58,6 +59,13 @@ public class RemoteSecurityProvider implements SecurityProvider
         serverName = properties.getProperty(PROVIDER_SERVER_NAME_PROPERTY);
         biostoreLink = properties.getProperty(PROVIDER_SERVER_LINK_PROPERTY);
         biostore = new BiostoreConnector(biostoreLink+"/permission", serverName);
+        String secret = properties.getProperty("serverSecret");
+        analysisQuotaClient = secret == null || secret.isBlank() ? null : new AnalysisQuotaClient(biostore, secret);
+    }
+
+    public AnalysisQuotaClient getAnalysisQuotaClient()
+    {
+        return analysisQuotaClient;
     }
 
     @Override

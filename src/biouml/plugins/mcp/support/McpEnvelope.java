@@ -62,7 +62,12 @@ public final class McpEnvelope
 	 */
 	public static McpEnvelope error( String code, String error )
 	{
-		return new McpEnvelope( false, null, error, code );
+		return error( code, error, null );
+	}
+
+	public static McpEnvelope error( String code, String error, Object data )
+	{
+		return new McpEnvelope( false, data, error, code );
 	}
 
 	public boolean isOk()

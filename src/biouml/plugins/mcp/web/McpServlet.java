@@ -461,6 +461,7 @@ public class McpServlet
 			biouml.plugins.mcp.support.McpRequestContext.setPublicOrigin( origin );
 		try
 		{
+			biouml.plugins.mcp.support.McpRequestContext.setAuthenticatedUser( user );
 			return doDispatch( method, path, body, user, start, dispatcher );
 		}
 		finally

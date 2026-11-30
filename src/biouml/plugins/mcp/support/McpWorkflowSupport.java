@@ -397,6 +397,10 @@ public final class McpWorkflowSupport
 			return McpEnvelope.error( McpConstants.CODE_INVALID_PARAMS, "workflow inputs not set: " + missing
 					+ " (biouml_analysis_describe lists the parameters of the workflow)" );
 
+		McpEnvelope quotaError = McpAnalysisQuota.check();
+		if ( quotaError != null )
+			return quotaError;
+
 		final WorkflowEngine engine = new WorkflowEngine();
 		engine.setSkipCompleted( Boolean.TRUE.equals( parameters.getValue( WorkflowEngine.SKIP_COMPLETED_PROPERTY ) ) );
 		engine.setIgnoreFail( Boolean.TRUE.equals( parameters.getValue( WorkflowEngine.IGNORE_FAIL_PROPERTY ) ) );
