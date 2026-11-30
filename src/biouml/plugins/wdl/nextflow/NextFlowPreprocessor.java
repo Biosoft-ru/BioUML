@@ -1265,8 +1265,32 @@ public class NextFlowPreprocessor
          * and therefore cannot call addConditionalValue().
          */
         Compartment parent;
+        Compartment nativeConditional = null;
+        Compartment outerNativeConditional = null;
 
-        if( !conditionals.isEmpty() && cycles.size() > 1 )
+        if( cycles.size() == 1 )
+        {
+            // Compartments are ordered from source to target (inside out).
+            // Only a native if enclosing the scatter needs a channel initializer.
+            boolean passedCycle = false;
+            for( Compartment compartment : compartments )
+            {
+                if( WorkflowUtil.isCycle( compartment ) )
+                    passedCycle = true;
+                else if( passedCycle && WorkflowUtil.isConditional( compartment ) && !WorkflowUtil.isInCycle( compartment ) )
+                {
+                    if( nativeConditional == null )
+                        nativeConditional = compartment;
+                    outerNativeConditional = compartment;
+                }
+            }
+        }
+
+        if( nativeConditional != null )
+        {
+            parent = nativeConditional;
+        }
+        else if( !conditionals.isEmpty() && cycles.size() > 1 )
         {
             /*
              * The conditional crossed by this link becomes
@@ -1290,6 +1314,21 @@ public class NextFlowPreprocessor
         }
 
         Node collectNode = DiagramGenerator.createExpressionNode( parent, expressionInfo );
+
+        if( outerNativeConditional != null )
+        {
+            // processConditionals() has already run, so declare the collected
+            // channel explicitly outside the crossed native conditionals.
+            Compartment initializerParent = outerNativeConditional.getCompartment();
+            String nodeName = DefaultSemanticController.generateUniqueName( Diagram.getDiagram( collectNode ), collectNode.getName() );
+            Node initializer = collectNode.clone( initializerParent, nodeName );
+            ExpressionInfo initializerInfo = expressionInfo.clone();
+            initializerInfo.setExpression( "Channel.empty()" );
+            WorkflowUtil.setExpressionInfo( initializer, initializerInfo );
+            WorkflowUtil.setExpression( initializer, "Channel.empty()" );
+            initializerParent.put( initializer );
+            createLink( initializer, collectNode );
+        }
 
         /*
          * Replace:
