@@ -314,7 +314,7 @@ public class NextFlowPreprocessor
                 newName = name + "_joined_" + i;
                 i++;
             }
-            ExpressionInfo dec = new ExpressionInfo( "String", newName, "sep_wdl ( '" + del + "', " + name + ")" );
+            ExpressionInfo dec = new ExpressionInfo( "String", newName, "sep_wdl ( '" + del.replace( "'", "\\'" ) + "', " + name + ")" );
             WorkflowUtil.addBeforeCommand( task, dec );
             command = command.replace( sep, "~{" + newName + "}" );
             newNames.add( newName );
@@ -549,9 +549,6 @@ public class NextFlowPreprocessor
         List<ExpressionInfo> declarations = new ArrayList<>();
         StringBuilder result = new StringBuilder();
         int counter = 0;
-
-        Pattern pattern = Pattern.compile( "^if\\s+(.+?)\\s+then\\s+(.+?)\\s+else\\s+(.+)$", Pattern.DOTALL );
-
         int index = 0;
 
         while( index < wdlCommand.length() )
@@ -572,17 +569,12 @@ public class NextFlowPreprocessor
                 continue;
             }
 
-            String content = wdlCommand.substring( index + 2, end );
-            Matcher matcher = pattern.matcher( content );
+            String content = wdlCommand.substring( index + 2, end ).trim();
 
-            if( matcher.matches() )
+            if( content.matches( "(?s)^if\\s+.*" ) )
             {
-                String variable = matcher.group( 1 ).trim();
-                String thenValue = cleanValue( matcher.group( 2 ).trim() );
-                String elseValue = cleanValue( matcher.group( 3 ).trim() );
                 String varName = "var_" + counter++;
-                String expression = variable + " ? " + "\"" + thenValue + "\"" + " : " + "\"" + elseValue + "\"";
-                declarations.add( new ExpressionInfo( "String", varName, expression ) );
+                declarations.add( new ExpressionInfo( "String", varName, content ) );
                 result.append( "${" ).append( varName ).append( "}" );
             }
             else
@@ -594,14 +586,6 @@ public class NextFlowPreprocessor
         }
 
         return new ConversionResult( declarations, result.toString() );
-    }
-
-    /**
-     * Clean WDL value: remove quotes and handle string concatenation
-     */
-    private static String cleanValue(String value)
-    {
-        return value.replace( "\"", "" ).replace( "'", "" ).replace( " + ", "" ).replace( "+", "" );
     }
 
     public static String processJson(String json)
