@@ -13,16 +13,20 @@ final class McpAnalysisQuota
     {
     }
 
-    static McpEnvelope check()
+    static AnalysisQuotaClient client()
     {
         String user = McpRequestContext.getAuthenticatedUser();
         if( user == null || user.isBlank() || !(SecurityManager.getSecurityProvider() instanceof RemoteSecurityProvider provider) )
             return null;
+        return provider.getAnalysisQuotaClient();
+    }
 
-        AnalysisQuotaClient client = provider.getAnalysisQuotaClient();
+    static McpEnvelope check()
+    {
+        AnalysisQuotaClient client = client();
         if( client == null )
             return null;
-
+        String user = McpRequestContext.getAuthenticatedUser();
         AnalysisQuotaClient.Quota quota = client.getQuota(user);
         if( quota == null || quota.unlimited() || !quota.exhausted() )
             return null;

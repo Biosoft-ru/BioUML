@@ -438,7 +438,6 @@ public final class McpWorkflowSupport
 		engine.setParameters( parameters );
 		engine.setLogger( runLog );
 		engine.setJobControl( jobControl );
-		jobControl.functionStarted();
 		task.setTransient( "parameters", parameters );
 		task.setTransient( "diagram", workflow );
 		try
@@ -450,6 +449,7 @@ public final class McpWorkflowSupport
 			jobControl.functionTerminatedByError( e );
 			return McpEnvelope.error( McpConstants.CODE_INVALID_PARAMS, "workflow cannot be started: " + message( e ) );
 		}
+		McpAnalysisUsage.track( jobControl );
 		new SessionThread( "mcp-workflow-" + task.getName() )
 		{
 			@Override

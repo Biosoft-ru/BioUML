@@ -19,6 +19,7 @@ public final class AnalysisQuotaClient
     private final BiostoreConnector connector;
     private final String serverSecret;
     private final LinkedHashMap<String, CachedQuota> cache = new LinkedHashMap<>();
+    private long cacheRevision;
 
     AnalysisQuotaClient(BiostoreConnector connector, String serverSecret)
     {
@@ -26,15 +27,44 @@ public final class AnalysisQuotaClient
         this.serverSecret = serverSecret;
     }
 
+    /** Returns true only after BioStore acknowledges this sequence. */
+    public boolean reportUsage(String username, String taskId, long sequence, long seconds, boolean last)
+    {
+        try
+        {
+            JsonObject response = connector.askServerWithSecret("reportUsage", Map.of(
+                    "username", username, "serverSecret", serverSecret, "taskId", taskId,
+                    "seq", Long.toString(sequence), "seconds", Long.toString(seconds),
+                    "taskType", "analysis", "final", Boolean.toString(last)));
+            if( "ok".equals(response.getString("type", "")) )
+            {
+                synchronized( cache )
+                {
+                    cache.remove(username);
+                    cacheRevision++;
+                }
+                return true;
+            }
+            log.warning("BioStore did not acknowledge analysis usage");
+        }
+        catch( RuntimeException e )
+        {
+            // The caller retries the same sequence after a transport failure.
+        }
+        return false;
+    }
+
     /** Returns null when BioStore does not provide a usable quota. */
     public Quota getQuota(String username)
     {
+        long revision;
         synchronized( cache )
         {
             CachedQuota entry = cache.get(username);
             // Refresh exhausted results so a completed purchase takes effect immediately.
             if( entry != null && !entry.quota().exhausted() && System.nanoTime() - entry.loadedAt() < CACHE_NANOS )
                 return entry.quota();
+            revision = cacheRevision;
         }
 
         try
@@ -51,9 +81,12 @@ public final class AnalysisQuotaClient
 
             synchronized( cache )
             {
-                if( cache.size() == MAX_CACHE_ENTRIES && !cache.containsKey(username) )
-                    cache.pollFirstEntry();
-                cache.put(username, new CachedQuota(quota, System.nanoTime()));
+                if( revision == cacheRevision )
+                {
+                    if( cache.size() == MAX_CACHE_ENTRIES && !cache.containsKey(username) )
+                        cache.pollFirstEntry();
+                    cache.put(username, new CachedQuota(quota, System.nanoTime()));
+                }
             }
             return quota;
         }

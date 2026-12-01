@@ -698,7 +698,11 @@ public final class McpAnalysisSupport
 		{
 			try
 			{
-				Object result = method.justAnalyzeAndPut();
+				Object result;
+				try ( McpAnalysisUsage usage = McpAnalysisUsage.track( null ) )
+				{
+					result = method.justAnalyzeAndPut();
+				}
 				// Persist the analysis metadata (analysisName + params) onto the produced result
 				// collection so it can be re-run via repeatAnalysis. This mirrors what the job
 				// control lifecycle (AnalysisJobControl) does after an async run; a direct sync
@@ -714,8 +718,7 @@ public final class McpAnalysisSupport
 		// Async: queue it.
 		try
 		{
-			TaskManager tm = TaskManager.getInstance();
-			TaskInfo info = tm.addAnalysisTask( method, true );
+			TaskInfo info = submitMeteredAnalysis( method );
 			Map<String, Object> result = new LinkedHashMap<String, Object>();
 			result.put( "taskId", info.getName() );
 			result.put( "status", statusOf( safeStatus( info ) ) );
@@ -985,6 +988,9 @@ public final class McpAnalysisSupport
 		Object values = resp.get( JSONResponse.ATTR_VALUES );
 		m.put( "textStatus", values instanceof java.util.List && ! ( (java.util.List<?>) values ).isEmpty() ? ( (java.util.List<?>) values ).get( 0 ) : null );
 		m.putAll( summarizeLog( log ) );
+		McpEnvelope quota = McpAnalysisQuota.check();
+		if ( quota != null )
+			m.put( "analysisQuota", quota.toMap() );
 		return McpEnvelope.ok( m );
 	}
 
@@ -1242,7 +1248,11 @@ public final class McpAnalysisSupport
 		{
 			try
 			{
-				Object result = support.justAnalyzeAndPut();
+				Object result;
+				try ( McpAnalysisUsage usage = McpAnalysisUsage.track( null ) )
+				{
+					result = support.justAnalyzeAndPut();
+				}
 				persistResult( support, result );
 				return McpEnvelope.ok( describeResult( result, resultPath ) );
 			}
@@ -1253,7 +1263,7 @@ public final class McpAnalysisSupport
 		}
 		try
 		{
-			TaskInfo info = TaskManager.getInstance().addAnalysisTask( support, true );
+			TaskInfo info = submitMeteredAnalysis( support );
 			Map<String, Object> m = new LinkedHashMap<String, Object>();
 			m.put( "taskId", info.getName() );
 			m.put( "status", statusOf( safeStatus( info ) ) );
@@ -1266,6 +1276,25 @@ public final class McpAnalysisSupport
 	}
 
 	// ---------------------------------------------------------------- get result
+
+	private static TaskInfo submitMeteredAnalysis( AnalysisMethod method )
+	{
+		TaskManager manager = TaskManager.getInstance();
+		TaskInfo task = manager.addAnalysisTask( method, false );
+		if ( task == null )
+			throw new IllegalStateException( "could not create analysis task" );
+		McpAnalysisUsage usage = McpAnalysisUsage.track( task.getJobControl() );
+		try
+		{
+			manager.runTask( task );
+			return task;
+		}
+		catch ( RuntimeException | Error failure )
+		{
+			usage.close();
+			throw failure;
+		}
+	}
 
 	/**
 	 * Read an analysis output collection: a {@link TableDataCollection} yields column names/types
