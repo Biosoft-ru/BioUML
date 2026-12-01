@@ -790,7 +790,7 @@ public final class McpRepositorySupport
 		params.put( "script", script );
 		params.put( "type", type );
 		params.put( "jobID", jobID );
-		McpEnvelope env = McpProviderSupport.invoke( provider, "script", "runInline", params );
+		McpEnvelope env = McpProviderSupport.invokeMetered( provider, "script", "runInline", params );
 		if ( !env.isOk() )
 			return env;
 		Map<String, Object> m = new LinkedHashMap<String, Object>();

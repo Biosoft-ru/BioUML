@@ -9,6 +9,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
+import java.util.concurrent.TimeUnit;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -81,7 +82,17 @@ public class BiostoreConnector
             HttpRequest request = HttpRequest.newBuilder(uri).timeout(SERVER_REQUEST_TIMEOUT)
                     .header("Content-Type", "application/x-www-form-urlencoded")
                     .POST(HttpRequest.BodyPublishers.ofString(form(action, parameters))).build();
-            HttpResponse<String> response = serverClient().send(request, HttpResponse.BodyHandlers.ofString());
+            var pending = serverClient().sendAsync(request, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response;
+            try
+            {
+                response = pending.get(SERVER_REQUEST_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+            }
+            finally
+            {
+                if( !pending.isDone() )
+                    pending.cancel(true);
+            }
             if( response.statusCode() != HttpURLConnection.HTTP_OK )
                 throw new IllegalStateException("Unexpected BioStore HTTP status");
             return Json.parse(response.body()).asObject();

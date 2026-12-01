@@ -407,13 +407,19 @@ public final class McpWorkflowSupport
 		// a logger of its own, so the task's log holds the lines of this run only
 		Logger runLog = Logger.getLogger( McpWorkflowSupport.class.getName() + ".run." + java.util.UUID.randomUUID() );
 		runLog.setLevel( Level.ALL );
+		Object lifecycle = new Object();
+		java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
 		final FunctionJobControl jobControl = new FunctionJobControl( null )
 		{
 			@Override
 			public void terminate()
 			{
-				super.terminate();
-				engine.stop();
+				synchronized ( lifecycle )
+				{
+					cancelled.set( true );
+					super.terminate();
+					engine.stop();
+				}
 			}
 
 			@Override
@@ -449,7 +455,7 @@ public final class McpWorkflowSupport
 			jobControl.functionTerminatedByError( e );
 			return McpEnvelope.error( McpConstants.CODE_INVALID_PARAMS, "workflow cannot be started: " + message( e ) );
 		}
-		McpAnalysisUsage.track( jobControl );
+		McpAnalysisUsage.trackTask( task );
 		new SessionThread( "mcp-workflow-" + task.getName() )
 		{
 			@Override
@@ -457,7 +463,11 @@ public final class McpWorkflowSupport
 			{
 				try
 				{
-					engine.start();
+					synchronized ( lifecycle )
+					{
+						if ( !cancelled.get() )
+							engine.start();
+					}
 				}
 				catch ( Throwable t )
 				{

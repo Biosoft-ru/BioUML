@@ -12,6 +12,8 @@ import ru.biosoft.jobcontrol.JobControlListenerAdapter;
 
 final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCloseable
 {
+    static final String METERED = "mcpAnalysisUsageMetered";
+
     private static final ScheduledThreadPoolExecutor REPORTER = new ScheduledThreadPoolExecutor(2, runnable -> {
         Thread thread = new Thread(runnable, "mcp-analysis-usage");
         thread.setDaemon(true);
@@ -28,14 +30,17 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
     private final AnalysisQuotaClient client;
     private final String user;
     private final String taskId = UUID.randomUUID().toString();
-    private final JobControl job;
+    private JobControl job;
     private long sequence = 1;
     private long reportedSeconds;
     private long elapsedNanos;
     private long startedAt;
     private boolean running;
     private boolean closed;
+    private boolean reportingRejected;
     private boolean sending;
+    private long retryAtNanos;
+    private long retryDelaySeconds;
     private Report pending;
     private ScheduledFuture<?> timer;
 
@@ -44,6 +49,14 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
         String user = McpRequestContext.getAuthenticatedUser();
         AnalysisQuotaClient client = McpAnalysisQuota.client();
         return new McpAnalysisUsage(client, user, job);
+    }
+
+    static McpAnalysisUsage trackTask(ru.biosoft.tasks.TaskInfo task)
+    {
+        McpAnalysisUsage usage = track(task.getJobControl());
+        if( usage.client != null )
+            task.setTransient(METERED, Boolean.TRUE);
+        return usage;
     }
 
     private McpAnalysisUsage(AnalysisQuotaClient client, String user, JobControl job)
@@ -61,7 +74,7 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
 
     private synchronized void start()
     {
-        if( closed || running )
+        if( closed || running || reportingRejected )
             return;
         running = true;
         startedAt = System.nanoTime();
@@ -105,29 +118,29 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
     @Override
     public void close()
     {
+        JobControl attached;
+        boolean started;
         synchronized( this )
         {
             if( closed || client == null )
                 return;
             closed = true;
             pause();
-            if( timer == null )
-            {
-                if( job != null )
-                    job.removeListener(this);
-                return;
-            }
+            attached = job;
+            job = null;
+            started = timer != null;
         }
-        if( job != null )
-            job.removeListener(this);
-        REPORTER.execute(this::report);
+        if( attached != null )
+            attached.removeListener(this);
+        if( started )
+            REPORTER.execute(this::report);
     }
 
     private void report()
     {
         synchronized( this )
         {
-            if( sending || timer == null )
+            if( sending || timer == null || (retryDelaySeconds != 0 && System.nanoTime() - retryAtNanos < 0) )
                 return;
             sending = true;
         }
@@ -148,10 +161,24 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
                     }
                     next = pending;
                 }
-                if( !client.reportUsage(user, taskId, sequence, next.seconds(), next.last()) )
-                    return;
+                var result = client.reportUsage(user, taskId, sequence, next.seconds(), next.last());
                 synchronized( this )
                 {
+                    if( result == AnalysisQuotaClient.UsageResult.RETRY )
+                    {
+                        retryDelaySeconds = retryDelaySeconds == 0 ? 30 : Math.min(600, retryDelaySeconds * 2);
+                        retryAtNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(retryDelaySeconds);
+                        return;
+                    }
+                    if( result == AnalysisQuotaClient.UsageResult.UNAUTHORIZED )
+                    {
+                        reportingRejected = true;
+                        timer.cancel(false);
+                        timer = null;
+                        pending = null;
+                        return;
+                    }
+                    retryDelaySeconds = 0;
                     sequence++;
                     reportedSeconds += next.seconds();
                     pending = null;

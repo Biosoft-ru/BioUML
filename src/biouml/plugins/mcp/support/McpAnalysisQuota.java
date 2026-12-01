@@ -15,19 +15,33 @@ final class McpAnalysisQuota
 
     static AnalysisQuotaClient client()
     {
+        RemoteSecurityProvider provider = provider();
+        return provider == null ? null : provider.getAnalysisQuotaClient();
+    }
+
+    private static RemoteSecurityProvider provider()
+    {
         String user = McpRequestContext.getAuthenticatedUser();
         if( user == null || user.isBlank() || !(SecurityManager.getSecurityProvider() instanceof RemoteSecurityProvider provider) )
             return null;
-        return provider.getAnalysisQuotaClient();
+        return provider;
     }
 
     static McpEnvelope check()
+    {
+        RemoteSecurityProvider provider = provider();
+        if( provider != null && provider.hasAnalysisQuotaConfigurationError() )
+            return McpEnvelope.error("analysis_quota_unavailable", "Analysis quotas are misconfigured. Contact the BioUML administrator.");
+        return exhausted(false);
+    }
+
+    static McpEnvelope exhausted(boolean status)
     {
         AnalysisQuotaClient client = client();
         if( client == null )
             return null;
         String user = McpRequestContext.getAuthenticatedUser();
-        AnalysisQuotaClient.Quota quota = client.getQuota(user);
+        AnalysisQuotaClient.Quota quota = status ? client.getQuotaForStatus(user) : client.getQuota(user);
         if( quota == null || quota.unlimited() || !quota.exhausted() )
             return null;
 

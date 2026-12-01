@@ -953,6 +953,7 @@ public final class McpAnalysisSupport
 			return McpEnvelope.error( McpConstants.CODE_NOT_FOUND, "no provider registered for prefix: tasks" );
 		Map<String, Object> resp;
 		String log;
+		boolean metered;
 		try
 		{
 			// another user's task: the provider answers with nothing, and its log must not be read either
@@ -963,6 +964,7 @@ public final class McpAnalysisSupport
 			if ( owned == null )
 				return McpEnvelope.error( McpConstants.CODE_NOT_FOUND, "no task named: " + taskId );
 			log = owned.getLogInfo();
+			metered = Boolean.TRUE.equals( owned.getTransient( McpAnalysisUsage.METERED ) );
 			resp = McpProviderSupport.withUserSession( McpConstants.TASK_USER,
 					() -> McpProviderSupport.responseMap( (WebJSONProviderSupport) provider, "tasks", "status", params ) );
 		}
@@ -988,9 +990,12 @@ public final class McpAnalysisSupport
 		Object values = resp.get( JSONResponse.ATTR_VALUES );
 		m.put( "textStatus", values instanceof java.util.List && ! ( (java.util.List<?>) values ).isEmpty() ? ( (java.util.List<?>) values ).get( 0 ) : null );
 		m.putAll( summarizeLog( log ) );
-		McpEnvelope quota = McpAnalysisQuota.check();
-		if ( quota != null )
-			m.put( "analysisQuota", quota.toMap() );
+		if ( metered && known && ( (Number) status ).intValue() == JobControl.RUNNING )
+		{
+			McpEnvelope quota = McpAnalysisQuota.exhausted( true );
+			if ( quota != null )
+				m.put( "analysisQuota", quota.toMap() );
+		}
 		return McpEnvelope.ok( m );
 	}
 
@@ -1283,7 +1288,7 @@ public final class McpAnalysisSupport
 		TaskInfo task = manager.addAnalysisTask( method, false );
 		if ( task == null )
 			throw new IllegalStateException( "could not create analysis task" );
-		McpAnalysisUsage usage = McpAnalysisUsage.track( task.getJobControl() );
+		McpAnalysisUsage usage = McpAnalysisUsage.trackTask( task );
 		try
 		{
 			manager.runTask( task );
