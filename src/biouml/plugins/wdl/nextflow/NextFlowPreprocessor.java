@@ -398,26 +398,49 @@ public class NextFlowPreprocessor
 
     public static String getSepName(String sep)
     {
-        if( sep.contains( "\"" ) )
-            return sep.substring( sep.lastIndexOf( "\"" ) + 1, sep.length() - 1 ).trim();
-        else if( sep.contains( "\'" ) )
-            return sep.substring( sep.lastIndexOf( "\'" ) + 1, sep.length() - 1 ).trim();
-        return null;
+        int end = getSepDelimiterEnd( sep );
+        return end < 0 ? null : sep.substring( end + 1, sep.length() - 1 ).trim();
     }
 
     public static String getSepDelimiter(String sep)
     {
-        if( sep.contains( "\"" ) )
+        int start = getSepDelimiterStart( sep );
+        int end = getSepDelimiterEnd( sep );
+        return end < 0 ? null : sep.substring( start + 1, end );
+    }
+
+    private static int getSepDelimiterStart(String sep)
+    {
+        int single = sep.indexOf( '\'' );
+        int dbl = sep.indexOf( '"' );
+
+        if( single < 0 )
+            return dbl;
+
+        if( dbl < 0 )
+            return single;
+
+        return Math.min( single, dbl );
+    }
+
+    private static int getSepDelimiterEnd(String sep)
+    {
+        int start = getSepDelimiterStart( sep );
+
+        if( start < 0 )
+            return -1;
+
+        char quote = sep.charAt( start );
+
+        for( int i = start + 1; i < sep.length(); i++ )
         {
-            String del = sep.substring( sep.indexOf( "\"" ) + 1 );
-            return del.substring( 0, del.indexOf( "\"" ) );
+            if( sep.charAt( i ) == '\\' )
+                i++;
+            else if( sep.charAt( i ) == quote )
+                return i;
         }
-        else if( sep.contains( "\'" ) )
-        {
-            String del = sep.substring( sep.indexOf( "\'" ) + 1 );
-            return del.substring( 0, del.indexOf( "\'" ) );
-        }
-        return null;
+
+        return -1;
     }
 
     public static Set<String> findSeps(String input)
