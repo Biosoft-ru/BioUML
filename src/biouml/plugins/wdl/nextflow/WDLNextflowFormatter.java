@@ -211,7 +211,7 @@ public class WDLNextflowFormatter extends ExpressionFormatter
     
     private void processNone(AstNone astNone)
     {
-        result.append( "\"NO_VALUE\"" );
+        result.append( "wdlNull()" );
     }
 
     private void processMap(AstMap astMap, boolean isObject)

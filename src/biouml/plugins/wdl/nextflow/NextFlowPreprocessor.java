@@ -398,26 +398,49 @@ public class NextFlowPreprocessor
 
     public static String getSepName(String sep)
     {
-        if( sep.contains( "\"" ) )
-            return sep.substring( sep.lastIndexOf( "\"" ) + 1, sep.length() - 1 ).trim();
-        else if( sep.contains( "\'" ) )
-            return sep.substring( sep.lastIndexOf( "\'" ) + 1, sep.length() - 1 ).trim();
-        return null;
+        int end = getSepDelimiterEnd( sep );
+        return end < 0 ? null : sep.substring( end + 1, sep.length() - 1 ).trim();
     }
 
     public static String getSepDelimiter(String sep)
     {
-        if( sep.contains( "\"" ) )
+        int start = getSepDelimiterStart( sep );
+        int end = getSepDelimiterEnd( sep );
+        return end < 0 ? null : sep.substring( start + 1, end );
+    }
+
+    private static int getSepDelimiterStart(String sep)
+    {
+        int single = sep.indexOf( '\'' );
+        int dbl = sep.indexOf( '"' );
+
+        if( single < 0 )
+            return dbl;
+
+        if( dbl < 0 )
+            return single;
+
+        return Math.min( single, dbl );
+    }
+
+    private static int getSepDelimiterEnd(String sep)
+    {
+        int start = getSepDelimiterStart( sep );
+
+        if( start < 0 )
+            return -1;
+
+        char quote = sep.charAt( start );
+
+        for( int i = start + 1; i < sep.length(); i++ )
         {
-            String del = sep.substring( sep.indexOf( "\"" ) + 1 );
-            return del.substring( 0, del.indexOf( "\"" ) );
+            if( sep.charAt( i ) == '\\' )
+                i++;
+            else if( sep.charAt( i ) == quote )
+                return i;
         }
-        else if( sep.contains( "\'" ) )
-        {
-            String del = sep.substring( sep.indexOf( "\'" ) + 1 );
-            return del.substring( 0, del.indexOf( "\'" ) );
-        }
-        return null;
+
+        return -1;
     }
 
     public static Set<String> findSeps(String input)
@@ -1149,17 +1172,12 @@ public class NextFlowPreprocessor
             return;
 
         List<Compartment> cycles = new ArrayList<>();
-        List<Compartment> conditionals = new ArrayList<>();
 
         for( Compartment compartment : compartments )
         {
             if( WorkflowUtil.isCycle( compartment ) )
             {
                 cycles.add( compartment );
-            }
-            else if( WorkflowUtil.isConditional( compartment ) )
-            {
-                conditionals.add( compartment );
             }
         }
 
@@ -1245,39 +1263,44 @@ public class NextFlowPreprocessor
 
 
         /*
-         * Normally collect expression is created near target.
-         *
-         * But if source leaves a conditional and there is a nested
-         * scatter inside that conditional, the collected expression
-         * must remain INSIDE the conditional.
-         *
-         * Otherwise ScatterProcessor will never see it while
-         * processing:
-         *
-         *     if (...) {
-         *         scatter (...) {
-         *             ...
-         *         }
-         *
-         *         result_collected = ...
-         *     }
-         *
-         * and therefore cannot call addConditionalValue().
+         * Compartments are ordered from source to target (inside out).
+         * Only an if enclosing a crossed scatter can own the collect node.
+         * An if inside the innermost scatter has already been handled by
+         * addConditionalValue() and must not wrap the collect expression.
          */
         Compartment parent;
+        Compartment nativeConditional = null;
+        Compartment outerNativeConditional = null;
+        Compartment scatterConditional = null;
 
-        if( !conditionals.isEmpty() && cycles.size() > 1 )
+        boolean passedCycle = false;
+        for( Compartment compartment : compartments )
         {
-            /*
-             * The conditional crossed by this link becomes
-             * the owner of result_collected.
-             *
-             * For the current test this is the compartment
-             * corresponding to:
-             *
-             *     if (i == 2)
-             */
-            parent = conditionals.get( conditionals.size() - 1 );
+            if( WorkflowUtil.isCycle( compartment ) )
+                passedCycle = true;
+            else if( passedCycle && WorkflowUtil.isConditional( compartment ) )
+            {
+                if( !WorkflowUtil.isInCycle( compartment ) )
+                {
+                    if( nativeConditional == null )
+                        nativeConditional = compartment;
+                    outerNativeConditional = compartment;
+                }
+                else
+                {
+                    scatterConditional = compartment;
+                }
+            }
+        }
+
+        if( nativeConditional != null )
+        {
+            parent = nativeConditional;
+        }
+        else if( scatterConditional != null && cycles.size() > 1 )
+        {
+            // Preserve the existing handling of scatter -> if -> scatter.
+            parent = scatterConditional;
         }
         else
         {
@@ -1290,6 +1313,21 @@ public class NextFlowPreprocessor
         }
 
         Node collectNode = DiagramGenerator.createExpressionNode( parent, expressionInfo );
+
+        if( outerNativeConditional != null )
+        {
+            // processConditionals() has already run, so declare the collected
+            // channel explicitly outside the crossed native conditionals.
+            Compartment initializerParent = outerNativeConditional.getCompartment();
+            String nodeName = DefaultSemanticController.generateUniqueName( Diagram.getDiagram( collectNode ), collectNode.getName() );
+            Node initializer = collectNode.clone( initializerParent, nodeName );
+            ExpressionInfo initializerInfo = expressionInfo.clone();
+            initializerInfo.setExpression( "Channel.empty()" );
+            WorkflowUtil.setExpressionInfo( initializer, initializerInfo );
+            WorkflowUtil.setExpression( initializer, "Channel.empty()" );
+            initializerParent.put( initializer );
+            createLink( initializer, collectNode );
+        }
 
         /*
          * Replace:

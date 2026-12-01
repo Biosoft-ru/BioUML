@@ -230,14 +230,14 @@ public class ScatterProcessor extends NextFlowVelocityHelper
             if( replaced == null || replaced.isEmpty() )
                 throw new IllegalStateException( "Cannot rename wrapper argument x" + ( i + 1 ) + " in " + name );
             expression = replaced;
-            guards.add( sourceValueName + " != \"NO_VALUE\"" );
+            guards.add( sourceValueName + " != wdlNull()" );
         }
 
         if( condition != null )
         {
             String allGuards = String.join( " && ", guards );
             String guard = allGuards.isEmpty() ? condition : "(" + condition + ") && (" + allGuards + ")";
-            expression = "(" + guard + ") ? (" + expression + ") : \"NO_VALUE\"";
+            expression = "(" + guard + ") ? (" + expression + ") : wdlNull()";
         }
 
         sb.append( name );
@@ -374,7 +374,7 @@ public class ScatterProcessor extends NextFlowVelocityHelper
             String mappedName = conditionalContext == null ? name : name + "_mapped";
             String expression = WorkflowUtil.getExpression( wrapper );
             if( conditionalContext != null )
-                expression = "(x1 != \"NO_VALUE\") ? (" + expression + ") : \"NO_VALUE\"";
+                expression = "(x1 != wdlNull()) ? (" + expression + ") : wdlNull()";
 
             sb.append( "\n " );
             sb.append( mappedName );
@@ -505,7 +505,7 @@ public class ScatterProcessor extends NextFlowVelocityHelper
                     continue;
                 }
                 String expression = prepareExpression( getExpression( node ), contextNodes );
-                String conditionalExpression = "(" + condition + ") ? " + expression + " : \"NO_VALUE\"";
+                String conditionalExpression = "(" + condition + ") ? " + expression + " : wdlNull()";
                 sb.append( "\n " );
                 sb.append( name );
                 sb.append( " = " );

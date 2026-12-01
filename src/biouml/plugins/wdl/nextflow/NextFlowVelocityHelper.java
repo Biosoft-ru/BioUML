@@ -164,7 +164,7 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
             result.append( "[]" );
         }
         else
-            result.append( "\"NO_VALUE\"" );
+            result.append( "wdlNull()" );
         return result.toString();
     }
 
@@ -293,7 +293,7 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
                 if( isArray || isFile )
                     result = "[]";
                 else
-                    result = "\"" + WDLConstants.NO_VALUE + "\"";
+                    result = "wdlNull()";
             }
             else if( result.startsWith( "[" ) && result.endsWith( "]" ) )
                 result = result.substring( 1, result.length() - 1 );
@@ -316,7 +316,7 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
             if( result == null )
                 result = getExpression( input );
             if( result == null || result.isEmpty() )
-                result = "\"" + WDLConstants.NO_VALUE + "\"";
+                result = "wdlNull()";
             if( result.startsWith( "[" ) && result.endsWith( "]" ) )
                 result = result.substring( 1, result.length() - 1 );
             return result;
@@ -439,7 +439,7 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
 
     public String[] getMandatoryFunctions()
     {
-        return new String[] {"optFile", "toChannel", "get", "getDefault", "combineAll", "mergeAll","saveOutputs", "noNull", "fileOrNull", "orNull", "pair", "range",
+        return new String[] {"wdlNull", "optFile", "toChannel", "get", "getDefault", "combineAll", "mergeAll","saveOutputs", "noNull", "fileOrNull", "orNull", "pair", "range",
                 "stringify_wdl", "toArray", "sep_wdl", "collectScatterValues", "addValue", "addValues", "addScatter", "collectScatter", "createScatter", "calcInScatter", "condition", "addConditionalValue", "addConditionalValues", "contextValue"};
     }
     
