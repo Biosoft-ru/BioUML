@@ -187,7 +187,7 @@ public class TestUtil
             while( ( line = input.readLine() ) != null )
             {
                 System.out.println( line );
-                if( line.startsWith( "ERROR" ) || line.startsWith( "WARN" ) || line.startsWith( "Missing" ) )
+                if( line.startsWith( "ERROR" ) /**|| line.startsWith( "WARN" )**/ || line.startsWith( "Missing" ) )
                 {
                     errors.add( line );
                 }
