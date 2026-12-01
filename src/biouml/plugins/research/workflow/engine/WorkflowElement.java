@@ -61,6 +61,11 @@ public abstract class WorkflowElement
      */
     public abstract void startElementExecution(JobControlListener listener);
 
+    void startElementExecution(JobControlListener listener, java.util.function.BooleanSupplier canStart)
+    {
+        startElementExecution(listener);
+    }
+
     /**
      * Check if all dependences are complete
      */

@@ -93,6 +93,9 @@ public class BiostoreConnector
                 if( !pending.isDone() )
                     pending.cancel(true);
             }
+            if( response.statusCode() == HttpURLConnection.HTTP_UNAUTHORIZED
+                    || response.statusCode() == HttpURLConnection.HTTP_FORBIDDEN )
+                return new JsonObject().add("type", RemoteSecurityProvider.TYPE_NEED_LOGIN);
             if( response.statusCode() != HttpURLConnection.HTTP_OK )
                 throw new IllegalStateException("Unexpected BioStore HTTP status");
             return Json.parse(response.body()).asObject();

@@ -83,6 +83,8 @@ public class WorkflowEngine implements JobControlListener
     protected Diagram workflow;
     protected ExecutionMap executionMap;
     protected volatile boolean terminated;
+    private final Object stepStartLock = new Object();
+    private long executionGeneration;
     protected Set<ru.biosoft.access.core.DataElementPath> autoOpenPaths = new HashSet<>();
     protected Set<ru.biosoft.access.core.DataElementPath> temporaryPaths = new HashSet<>();
     protected Set<ru.biosoft.access.core.DataElementPath> outputs = new HashSet<>();
@@ -280,7 +282,11 @@ public class WorkflowEngine implements JobControlListener
 
     protected void beforeStop()
     {
-        terminated = true;
+        synchronized( stepStartLock )
+        {
+            terminated = true;
+            executionGeneration++;
+        }
         if(executionMap != null)
         {
             for(WorkflowElement we: executionMap)
@@ -590,8 +596,29 @@ public class WorkflowEngine implements JobControlListener
 
     protected void scheduleElementExecution(final WorkflowElement element, final JobControlListener listener)
     {
-        element.setStarted(true);
-        TaskPool.getInstance().submit(new WorkflowElementTask(workflow.getName(), element, listener));
+        long generation;
+        synchronized( stepStartLock )
+        {
+            // Consume the selection even if cancelled, so a cycle does not select it again.
+            element.setStarted(true);
+            if( terminated )
+                return;
+            generation = executionGeneration;
+        }
+        submitElementTask(new WorkflowElementTask(workflow.getName(), element, listener, () -> allowStepStart(generation)));
+    }
+
+    protected void submitElementTask(WorkflowElementTask task)
+    {
+        TaskPool.getInstance().submit(task);
+    }
+
+    private boolean allowStepStart(long generation)
+    {
+        synchronized( stepStartLock )
+        {
+            return !terminated && generation == executionGeneration;
+        }
     }
 
     /**
