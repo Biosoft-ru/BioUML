@@ -202,6 +202,40 @@ public class McpWorkflowCancellationTest extends AbstractBioUMLTest
         assertEquals(0, executions.get());
     }
 
+    public void testPauseInvalidatesQueuedStepEvenAfterResume() throws Exception
+    {
+        AtomicInteger executions = new AtomicInteger();
+        WorkflowElement step = step(executions);
+        java.util.List<WorkflowElementTask> queued = new java.util.ArrayList<>();
+        WorkflowEngine engine = new WorkflowEngine()
+        {
+            @Override
+            protected ExecutionMap buildExecutionMap()
+            {
+                ExecutionMap map = new ExecutionMap();
+                map.addElement(step);
+                return map;
+            }
+
+            @Override
+            protected void submitElementTask(WorkflowElementTask task)
+            {
+                queued.add(task);
+            }
+        };
+        var job = initializedJob(engine);
+        job.startWorkflow();
+        assertEquals(1, queued.size());
+        job.pause();
+        assertEquals(JobControl.PAUSED, job.getStatus());
+        job.resume();
+        assertEquals(2, queued.size());
+        queued.get(0).run();
+        assertEquals(0, executions.get());
+        queued.get(1).run();
+        assertEquals(1, executions.get());
+    }
+
     private static WorkflowElement step(AtomicInteger executions)
     {
         return new WorkflowElement(null)

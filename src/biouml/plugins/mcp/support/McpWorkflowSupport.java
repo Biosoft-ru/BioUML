@@ -489,15 +489,25 @@ public final class McpWorkflowSupport
 		@Override
 		public void pause()
 		{
-			super.pause();
-			engine.pause();
+			synchronized ( lifecycle )
+			{
+				if ( cancelled || getStatus() != JobControl.RUNNING )
+					return;
+				super.pause();
+				engine.pause();
+			}
 		}
 
 		@Override
 		public void resume()
 		{
-			super.resume();
-			engine.resume();
+			synchronized ( lifecycle )
+			{
+				if ( cancelled || getStatus() != JobControl.PAUSED )
+					return;
+				super.resume();
+			}
+			engine.resume( lifecycle, () -> !cancelled && getStatus() == JobControl.RUNNING );
 		}
 	}
 

@@ -94,7 +94,7 @@ public class WorkflowEngine implements JobControlListener
     protected boolean skipCompleted;
     protected DynamicPropertySet parameters;
     protected boolean ignoreFail;
-    protected boolean paused = false;
+    protected volatile boolean paused = false;
 
     /**
      * Set workflow model
@@ -273,8 +273,11 @@ public class WorkflowEngine implements JobControlListener
 
     private void prepareStart()
     {
-        terminated = false;
-        paused = false;
+        synchronized( stepStartLock )
+        {
+            terminated = false;
+            paused = false;
+        }
         ((WorkflowDiagramViewOptions)workflow.getViewOptions()).setAutoLayout(false);
         if( jobControl != null )
             jobControl.functionStarted();
@@ -324,7 +327,11 @@ public class WorkflowEngine implements JobControlListener
      */
     public void pause()
     {
-        paused = true;
+        synchronized( stepStartLock )
+        {
+            paused = true;
+            executionGeneration++;
+        }
         if( executionMap != null )
         {
             for( WorkflowElement we : executionMap )
@@ -341,6 +348,24 @@ public class WorkflowEngine implements JobControlListener
      */
     public void resume()
     {
+        prepareResume();
+        start();
+    }
+
+    public void resume(Object lifecycleLock, java.util.function.BooleanSupplier canResume)
+    {
+        synchronized( lifecycleLock )
+        {
+            if( !canResume.getAsBoolean() )
+                return;
+            prepareResume();
+            prepareStart();
+        }
+        runAvailableAnalysis();
+    }
+
+    private void prepareResume()
+    {
         setSkipCompleted( true );
         if( executionMap != null )
         {
@@ -350,8 +375,6 @@ public class WorkflowEngine implements JobControlListener
                     ( (AnalysisElement)we ).setSkipCompleted( true );
             }
         }
-        paused = false;
-        start();
     }
 
     /**
@@ -594,18 +617,18 @@ public class WorkflowEngine implements JobControlListener
         return result;
     }
 
-    protected void scheduleElementExecution(final WorkflowElement element, final JobControlListener listener)
+    protected boolean scheduleElementExecution(final WorkflowElement element, final JobControlListener listener)
     {
         long generation;
         synchronized( stepStartLock )
         {
-            // Consume the selection even if cancelled, so a cycle does not select it again.
+            if( terminated || paused )
+                return false;
             element.setStarted(true);
-            if( terminated )
-                return;
             generation = executionGeneration;
         }
         submitElementTask(new WorkflowElementTask(workflow.getName(), element, listener, () -> allowStepStart(generation)));
+        return true;
     }
 
     protected void submitElementTask(WorkflowElementTask task)
@@ -617,7 +640,7 @@ public class WorkflowEngine implements JobControlListener
     {
         synchronized( stepStartLock )
         {
-            return !terminated && generation == executionGeneration;
+            return !terminated && !paused && generation == executionGeneration;
         }
     }
 
@@ -653,7 +676,8 @@ public class WorkflowEngine implements JobControlListener
             WorkflowElement analysis = null;
             while( !terminated && ( analysis = executionMap.getAvailableElement() ) != null )
             {
-                scheduleElementExecution(analysis, this);
+                if( !scheduleElementExecution(analysis, this) )
+                    break;
             }
             //fire diagram state changed
             for( WorkflowEngineListener listener : listeners )

@@ -540,4 +540,6 @@ launches. It measures elapsed running time in whole seconds. A quota lookup
 failure due to an unavailable service allows execution. Explicit credential
 rejection blocks launches. A depleted quota blocks new jobs and includes the
 purchase URL when BioStore supplies it. Started jobs may finish. Pending usage
-reports retry with backoff in the running process and can be lost on restart.
+reports retry with backoff in the running process and can be lost on restart. Workflow
+metering follows the workflow job state. If an already running step cannot
+be interrupted, execution that continues after pause or cancellation is not metered.

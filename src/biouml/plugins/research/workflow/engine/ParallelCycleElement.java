@@ -139,7 +139,7 @@ public class ParallelCycleElement extends WorkflowElement
         {
             while( ( analysis = map.getAvailableElement() ) != null )
             {
-                engine.scheduleElementExecution(analysis, new JobControlListener()
+                if( !engine.scheduleElementExecution(analysis, new JobControlListener()
                 {
 
                     @Override
@@ -188,7 +188,8 @@ public class ParallelCycleElement extends WorkflowElement
                         // TODO Auto-generated method stub
 
                     }
-                });
+                }) )
+                    break;
             }
             map.notify();
         }
