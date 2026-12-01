@@ -34,9 +34,57 @@ public class AnalysisJobControl extends StackProgressJobControl
         return method;
     }
 
+    private final ThreadLocal<java.util.function.BooleanSupplier> workflowCanStart = new ThreadLocal<>();
+
+    public void runWorkflowStep(java.util.function.BooleanSupplier canStart)
+    {
+        if( !canStart.getAsBoolean() )
+            return;
+        workflowCanStart.set(canStart);
+        try
+        {
+            run();
+        }
+        catch( WorkflowStartCancelled ignored )
+        {
+            // The workflow stopped before the analysis could start.
+        }
+        finally
+        {
+            workflowCanStart.remove();
+        }
+    }
+
+    private static final class WorkflowStartCancelled extends RuntimeException
+    {
+    }
+
+    @Override
+    public void begin()
+    {
+        var canStart = workflowCanStart.get();
+        if( canStart != null && !canStart.getAsBoolean() )
+            throw new WorkflowStartCancelled();
+        super.begin();
+        if( canStart != null && !canStart.getAsBoolean() )
+        {
+            terminate();
+            throw new WorkflowStartCancelled();
+        }
+    }
+
+    private void checkWorkflowStart() throws JobControlException
+    {
+        var canStart = workflowCanStart.get();
+        if( canStart != null && !canStart.getAsBoolean() )
+            throw new JobControlException(TERMINATED_BY_REQUEST, "Workflow cancelled");
+    }
+
     @Override
     protected void doRun() throws JobControlException
     {
+        // The bundled run() transitions the job to RUNNING before entering doRun().
+        checkWorkflowStart();
         try
         {
             if(pauseOnStart)
@@ -47,6 +95,7 @@ public class AnalysisJobControl extends StackProgressJobControl
             method.validateParameters();
             long startTime = System.currentTimeMillis();
             Object result;
+            checkWorkflowStart();
             if(recoverMode)
             {
                 method.getLogger().info("Analysis '"+method.getName()+"' restarted");
@@ -65,6 +114,9 @@ public class AnalysisJobControl extends StackProgressJobControl
         }
         catch( Throwable e )
         {
+            if( workflowCanStart.get() != null && e instanceof JobControlException cancellation
+                    && cancellation.getStatus() == TERMINATED_BY_REQUEST )
+                throw cancellation;
             LoggedException buex = translateException( e );
             method.getLogger().log(Level.SEVERE, buex.log());
             throw new JobControlException(buex);

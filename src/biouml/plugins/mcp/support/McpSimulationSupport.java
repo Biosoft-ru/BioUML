@@ -240,7 +240,7 @@ public final class McpSimulationSupport
 		// find an element that our pre-provider check just resolved (a per-session view divergence — e.g.
 		// a stale snapshot or a re-entrant currentPaths guard). Retry the invoke a few times on a
 		// resolution-type failure; a genuine error (e.g. a real parameter problem) is returned as-is.
-		McpEnvelope env = McpProviderSupport.invoke( provider, "simulation", "simulate", params );
+		McpEnvelope env = McpProviderSupport.invokeMetered( provider, "simulation", "simulate", params );
 		for ( int attempt = 1; !env.isOk() && isResolutionFailure( env ) && attempt <= 3; attempt++ )
 		{
 			try
@@ -254,7 +254,7 @@ public final class McpSimulationSupport
 			}
 			jobID = java.util.UUID.randomUUID().toString();
 			params.put( "jobID", jobID );
-			env = McpProviderSupport.invoke( provider, "simulation", "simulate", params );
+			env = McpProviderSupport.invokeMetered( provider, "simulation", "simulate", params );
 		}
 		if ( !env.isOk() )
 			return env;

@@ -82,7 +82,9 @@ public class WorkflowEngine implements JobControlListener
 
     protected Diagram workflow;
     protected ExecutionMap executionMap;
-    protected boolean terminated;
+    protected volatile boolean terminated;
+    private final Object stepStartLock = new Object();
+    private long executionGeneration;
     protected Set<ru.biosoft.access.core.DataElementPath> autoOpenPaths = new HashSet<>();
     protected Set<ru.biosoft.access.core.DataElementPath> temporaryPaths = new HashSet<>();
     protected Set<ru.biosoft.access.core.DataElementPath> outputs = new HashSet<>();
@@ -92,7 +94,7 @@ public class WorkflowEngine implements JobControlListener
     protected boolean skipCompleted;
     protected DynamicPropertySet parameters;
     protected boolean ignoreFail;
-    protected boolean paused = false;
+    protected volatile boolean paused = false;
 
     /**
      * Set workflow model
@@ -253,19 +255,41 @@ public class WorkflowEngine implements JobControlListener
      */
     public void start()
     {
-        if( jobControl != null )
-        {
-            jobControl.functionStarted();
-        }
-        terminated = false;
-        paused = false;
-        ((WorkflowDiagramViewOptions)workflow.getViewOptions()).setAutoLayout(false);
+        prepareStart();
         runAvailableAnalysis();
+    }
+
+    /** Serialize the start transition with cancellation, then schedule steps outside that lock. */
+    public void start(Object lifecycleLock, java.util.function.BooleanSupplier canStart)
+    {
+        synchronized( lifecycleLock )
+        {
+            if( !canStart.getAsBoolean() )
+                return;
+            prepareStart();
+        }
+        runAvailableAnalysis();
+    }
+
+    private void prepareStart()
+    {
+        synchronized( stepStartLock )
+        {
+            terminated = false;
+            paused = false;
+        }
+        ((WorkflowDiagramViewOptions)workflow.getViewOptions()).setAutoLayout(false);
+        if( jobControl != null )
+            jobControl.functionStarted();
     }
 
     protected void beforeStop()
     {
-        terminated = true;
+        synchronized( stepStartLock )
+        {
+            terminated = true;
+            executionGeneration++;
+        }
         if(executionMap != null)
         {
             for(WorkflowElement we: executionMap)
@@ -303,7 +327,11 @@ public class WorkflowEngine implements JobControlListener
      */
     public void pause()
     {
-        paused = true;
+        synchronized( stepStartLock )
+        {
+            paused = true;
+            executionGeneration++;
+        }
         if( executionMap != null )
         {
             for( WorkflowElement we : executionMap )
@@ -320,6 +348,24 @@ public class WorkflowEngine implements JobControlListener
      */
     public void resume()
     {
+        prepareResume();
+        start();
+    }
+
+    public void resume(Object lifecycleLock, java.util.function.BooleanSupplier canResume)
+    {
+        synchronized( lifecycleLock )
+        {
+            if( !canResume.getAsBoolean() )
+                return;
+            prepareResume();
+            prepareStart();
+        }
+        runAvailableAnalysis();
+    }
+
+    private void prepareResume()
+    {
         setSkipCompleted( true );
         if( executionMap != null )
         {
@@ -329,8 +375,6 @@ public class WorkflowEngine implements JobControlListener
                     ( (AnalysisElement)we ).setSkipCompleted( true );
             }
         }
-        paused = false;
-        start();
     }
 
     /**
@@ -573,10 +617,31 @@ public class WorkflowEngine implements JobControlListener
         return result;
     }
 
-    protected void scheduleElementExecution(final WorkflowElement element, final JobControlListener listener)
+    protected boolean scheduleElementExecution(final WorkflowElement element, final JobControlListener listener)
     {
-        element.setStarted(true);
-        TaskPool.getInstance().submit(new WorkflowElementTask(workflow.getName(), element, listener));
+        long generation;
+        synchronized( stepStartLock )
+        {
+            if( terminated || paused )
+                return false;
+            element.setStarted(true);
+            generation = executionGeneration;
+        }
+        submitElementTask(new WorkflowElementTask(workflow.getName(), element, listener, () -> allowStepStart(generation)));
+        return true;
+    }
+
+    protected void submitElementTask(WorkflowElementTask task)
+    {
+        TaskPool.getInstance().submit(task);
+    }
+
+    private boolean allowStepStart(long generation)
+    {
+        synchronized( stepStartLock )
+        {
+            return !terminated && !paused && generation == executionGeneration;
+        }
     }
 
     /**
@@ -609,9 +674,10 @@ public class WorkflowEngine implements JobControlListener
         else
         {
             WorkflowElement analysis = null;
-            while( ( analysis = executionMap.getAvailableElement() ) != null )
+            while( !terminated && ( analysis = executionMap.getAvailableElement() ) != null )
             {
-                scheduleElementExecution(analysis, this);
+                if( !scheduleElementExecution(analysis, this) )
+                    break;
             }
             //fire diagram state changed
             for( WorkflowEngineListener listener : listeners )

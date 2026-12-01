@@ -87,10 +87,16 @@ public final class McpBrainSupport
 		if ( !action.isApplicable( diagram ) )
 			return McpEnvelope.error( McpConstants.CODE_INVALID_PARAMS,
 					"diagram is not a brain diagram (the model does not apply): " + path );
+		McpEnvelope denied = McpAnalysisQuota.check();
+		if ( denied != null )
+			return denied;
 		try
 		{
 			JobControl jc = action.getJobControl( diagram, null, null );
-			jc.run();
+			try ( McpAnalysisUsage usage = McpAnalysisUsage.track( null ) )
+			{
+				jc.run();
+			}
 			Map<String, Object> m = new LinkedHashMap<String, Object>();
 			m.put( "operation", operation );
 			m.put( "path", path );

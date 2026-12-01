@@ -51,13 +51,59 @@ public class RemoteSecurityProvider implements SecurityProvider
     protected String serverName;
     protected String biostoreLink;
     protected BiostoreConnector biostore;
+    private AnalysisQuotaClient analysisQuotaClient;
+    private boolean analysisQuotaConfigurationError;
 
     @Override
     public void init(Properties properties)
     {
+        String previousServerName = serverName;
+        String previousLink = biostoreLink;
+        AnalysisQuotaClient previousClient = analysisQuotaClient;
         serverName = properties.getProperty(PROVIDER_SERVER_NAME_PROPERTY);
         biostoreLink = properties.getProperty(PROVIDER_SERVER_LINK_PROPERTY);
         biostore = new BiostoreConnector(biostoreLink+"/permission", serverName);
+        String secret = properties.getProperty("serverSecret");
+        analysisQuotaClient = null;
+        analysisQuotaConfigurationError = false;
+        if( secret == null || secret.isBlank() )
+        {
+            log.info("Analysis quotas are disabled because serverSecret is not configured");
+            return;
+        }
+        try
+        {
+            java.net.URI uri = java.net.URI.create(biostoreLink == null ? "" : biostoreLink);
+            if( "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null
+                    && uri.getRawUserInfo() == null && uri.getRawQuery() == null && uri.getRawFragment() == null
+                    && serverName != null && !serverName.isBlank() )
+            {
+                if( previousClient != null && serverName.equals(previousServerName) && biostoreLink.equals(previousLink) )
+                {
+                    previousClient.updateSecret(secret);
+                    analysisQuotaClient = previousClient;
+                }
+                else
+                    analysisQuotaClient = new AnalysisQuotaClient(biostore, secret);
+                return;
+            }
+        }
+        catch( IllegalArgumentException ignored )
+        {
+            // Report the configuration error without logging the configured URL.
+        }
+        analysisQuotaConfigurationError = true;
+        log.severe("Analysis quotas require an HTTPS securityProviderLink and securityProviderServer when serverSecret is configured");
+    }
+
+    public boolean hasAnalysisQuotaConfigurationError()
+    {
+        return analysisQuotaConfigurationError;
+    }
+
+    public AnalysisQuotaClient getAnalysisQuotaClient()
+    {
+        return analysisQuotaClient;
     }
 
     @Override

@@ -3,12 +3,20 @@ package ru.biosoft.access.security.biostore;
 import java.io.DataOutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.security.GeneralSecurityException;
+import java.time.Duration;
+import java.util.concurrent.TimeUnit;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 import javax.annotation.Nonnull;
+import javax.net.ssl.SSLContext;
 
 import one.util.streamex.StreamEx;
 
@@ -49,6 +57,77 @@ public class BiostoreConnector
         this.serverKey = serverKey;
     }
 
+    private static final Duration SERVER_REQUEST_TIMEOUT = Duration.ofSeconds(5);
+    private HttpClient serverClient;
+
+    private synchronized HttpClient serverClient() throws GeneralSecurityException
+    {
+        if( serverClient == null )
+        {
+            // Use the JVM trust store independently of the legacy connector's TLS settings.
+            SSLContext tls = SSLContext.getInstance("TLS");
+            tls.init(null, null, null);
+            serverClient = HttpClient.newBuilder().sslContext(tls).connectTimeout(SERVER_REQUEST_TIMEOUT).build();
+        }
+        return serverClient;
+    }
+
+    JsonObject askServerWithSecret(String action, Map<String, String> parameters)
+    {
+        try
+        {
+            URI uri = URI.create(serverLink);
+            if( !"https".equalsIgnoreCase(uri.getScheme()) )
+                throw new IllegalArgumentException("BioStore server authentication requires HTTPS");
+            HttpRequest request = HttpRequest.newBuilder(uri).timeout(SERVER_REQUEST_TIMEOUT)
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .POST(HttpRequest.BodyPublishers.ofString(form(action, parameters))).build();
+            var pending = serverClient().sendAsync(request, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response;
+            try
+            {
+                response = pending.get(SERVER_REQUEST_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+            }
+            finally
+            {
+                if( !pending.isDone() )
+                    pending.cancel(true);
+            }
+            if( response.statusCode() == HttpURLConnection.HTTP_UNAUTHORIZED
+                    || response.statusCode() == HttpURLConnection.HTTP_FORBIDDEN )
+                return new JsonObject().add("type", RemoteSecurityProvider.TYPE_NEED_LOGIN);
+            if( response.statusCode() != HttpURLConnection.HTTP_OK )
+                throw new IllegalStateException("Unexpected BioStore HTTP status");
+            return Json.parse(response.body()).asObject();
+        }
+        catch( Exception e )
+        {
+            if( e instanceof InterruptedException )
+                Thread.currentThread().interrupt();
+            log.log(Level.WARNING, "BioStore server request {0} failed ({1})",
+                    new Object[] {action, e.getClass().getSimpleName()});
+            throw new BiosoftNetworkException(new IllegalStateException("BioStore request failed"), serverLink);
+        }
+    }
+
+    private String form(String action, Map<String, String> parameters)
+    {
+        StringBuilder urlParameters = new StringBuilder();
+        urlParameters.append( "action=" ).append( TextUtil2.encodeURL( action ) );
+        if( serverKey != null )
+        {
+            urlParameters.append( "&serverName=" ).append( TextUtil2.encodeURL( serverKey ) );
+        }
+        if( parameters != null )
+        {
+            for( Map.Entry<String, String> entry : parameters.entrySet() )
+            {
+                urlParameters.append( "&" ).append( entry.getKey() ).append( "=" ).append( TextUtil2.encodeURL( entry.getValue() ) );
+            }
+        }
+        return urlParameters.toString();
+    }
+
     /**
      * Check is session exist for user
      * @param username current user name
@@ -72,19 +151,7 @@ public class BiostoreConnector
         String stringResponse = null;
         try
         {
-            StringBuilder urlParameters = new StringBuilder();
-            urlParameters.append( "action=" ).append( TextUtil2.encodeURL( action ) );
-            if( serverKey != null )
-            {
-                urlParameters.append( "&serverName=" ).append( TextUtil2.encodeURL( serverKey ) );
-            }
-            if( parameters != null )
-            {
-                for( Map.Entry<String, String> entry : parameters.entrySet() )
-                {
-                    urlParameters.append( "&" ).append( entry.getKey() ).append( "=" ).append( TextUtil2.encodeURL( entry.getValue() ) );
-                }
-            }
+            String urlParameters = form(action, parameters);
 
             HttpURLConnection urlc = (HttpURLConnection)new URL( serverLink ).openConnection();
             urlc.setRequestMethod( "POST" );
@@ -102,7 +169,7 @@ public class BiostoreConnector
             urlc.setDoOutput( true );
             try( DataOutputStream wr = new DataOutputStream( urlc.getOutputStream() ) )
             {
-                wr.writeBytes( urlParameters.toString() );
+                wr.writeBytes( urlParameters );
                 wr.flush();
             }
 
