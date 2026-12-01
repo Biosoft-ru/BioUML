@@ -4,6 +4,7 @@ import java.util.UUID;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 
 import ru.biosoft.access.security.biostore.AnalysisQuotaClient;
 import ru.biosoft.jobcontrol.JobControl;
@@ -34,6 +35,7 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
     }
 
     private final UsageReporter reporter;
+    private final LongSupplier nanoTime;
     private final String user;
     private final String taskId = UUID.randomUUID().toString();
     private JobControl job;
@@ -66,7 +68,13 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
 
     McpAnalysisUsage(UsageReporter reporter, String user, JobControl job)
     {
+        this(reporter, user, job, System::nanoTime);
+    }
+
+    McpAnalysisUsage(UsageReporter reporter, String user, JobControl job, LongSupplier nanoTime)
+    {
         this.reporter = reporter;
+        this.nanoTime = nanoTime;
         this.user = user;
         this.job = job;
         if( reporter == null )
@@ -82,7 +90,7 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
         if( closed || running )
             return;
         running = true;
-        startedAt = System.nanoTime();
+        startedAt = nanoTime.getAsLong();
         if( timer == null )
             timer = REPORTER.scheduleWithFixedDelay(this::report, 60, 60, TimeUnit.SECONDS);
     }
@@ -91,7 +99,7 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
     {
         if( running )
         {
-            elapsedNanos += System.nanoTime() - startedAt;
+            elapsedNanos += nanoTime.getAsLong() - startedAt;
             running = false;
         }
     }
@@ -141,11 +149,11 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
             REPORTER.execute(this::report);
     }
 
-    private void report()
+    void report()
     {
         synchronized( this )
         {
-            if( sending || timer == null || (retryDelaySeconds != 0 && System.nanoTime() - retryAtNanos < 0) )
+            if( sending || timer == null || (retryDelaySeconds != 0 && nanoTime.getAsLong() - retryAtNanos < 0) )
                 return;
             sending = true;
         }
@@ -158,7 +166,7 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
                 {
                     if( pending == null )
                     {
-                        long nanos = elapsedNanos + (running ? System.nanoTime() - startedAt : 0);
+                        long nanos = elapsedNanos + (running ? nanoTime.getAsLong() - startedAt : 0);
                         long remaining = TimeUnit.NANOSECONDS.toSeconds(nanos) - reportedSeconds;
                         if( remaining == 0 && !closed )
                             return;
@@ -175,7 +183,7 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
                             retryDelaySeconds = 600;
                         else
                             retryDelaySeconds = retryDelaySeconds == 0 ? 30 : Math.min(600, retryDelaySeconds * 2);
-                        retryAtNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(retryDelaySeconds);
+                        retryAtNanos = nanoTime.getAsLong() + TimeUnit.SECONDS.toNanos(retryDelaySeconds);
                         return;
                     }
                     retryDelaySeconds = 0;
