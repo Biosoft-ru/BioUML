@@ -32,7 +32,14 @@ final class McpAnalysisQuota
         RemoteSecurityProvider provider = provider();
         if( provider != null && provider.hasAnalysisQuotaConfigurationError() )
             return McpEnvelope.error("analysis_quota_unavailable", "Analysis quotas are misconfigured. Contact the BioUML administrator.");
-        return exhausted(false);
+        try
+        {
+            return exhausted(false);
+        }
+        catch( AnalysisQuotaClient.CredentialsRejectedException e )
+        {
+            return McpEnvelope.error("analysis_quota_unavailable", "BioStore rejected the quota credentials. Contact the BioUML administrator.");
+        }
     }
 
     static McpEnvelope exhausted(boolean status)

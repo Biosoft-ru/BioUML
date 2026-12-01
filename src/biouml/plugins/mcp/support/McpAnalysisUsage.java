@@ -37,7 +37,6 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
     private long startedAt;
     private boolean running;
     private boolean closed;
-    private boolean reportingRejected;
     private boolean sending;
     private long retryAtNanos;
     private long retryDelaySeconds;
@@ -74,7 +73,7 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
 
     private synchronized void start()
     {
-        if( closed || running || reportingRejected )
+        if( closed || running )
             return;
         running = true;
         startedAt = System.nanoTime();
@@ -164,18 +163,13 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
                 var result = client.reportUsage(user, taskId, sequence, next.seconds(), next.last());
                 synchronized( this )
                 {
-                    if( result == AnalysisQuotaClient.UsageResult.RETRY )
+                    if( result != AnalysisQuotaClient.UsageResult.ACKNOWLEDGED )
                     {
-                        retryDelaySeconds = retryDelaySeconds == 0 ? 30 : Math.min(600, retryDelaySeconds * 2);
+                        if( result == AnalysisQuotaClient.UsageResult.UNAUTHORIZED )
+                            retryDelaySeconds = 600;
+                        else
+                            retryDelaySeconds = retryDelaySeconds == 0 ? 30 : Math.min(600, retryDelaySeconds * 2);
                         retryAtNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(retryDelaySeconds);
-                        return;
-                    }
-                    if( result == AnalysisQuotaClient.UsageResult.UNAUTHORIZED )
-                    {
-                        reportingRejected = true;
-                        timer.cancel(false);
-                        timer = null;
-                        pending = null;
                         return;
                     }
                     retryDelaySeconds = 0;

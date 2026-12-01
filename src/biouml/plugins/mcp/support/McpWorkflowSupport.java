@@ -30,6 +30,7 @@ import ru.biosoft.access.core.DataElementPathSet;
 import ru.biosoft.access.log.JULLoggerAdapter;
 import ru.biosoft.access.security.SessionThread;
 import ru.biosoft.jobcontrol.FunctionJobControl;
+import ru.biosoft.jobcontrol.JobControl;
 import ru.biosoft.journal.JournalRegistry;
 import ru.biosoft.tasks.TaskInfo;
 import ru.biosoft.tasks.TaskManager;
@@ -407,35 +408,7 @@ public final class McpWorkflowSupport
 		// a logger of its own, so the task's log holds the lines of this run only
 		Logger runLog = Logger.getLogger( McpWorkflowSupport.class.getName() + ".run." + java.util.UUID.randomUUID() );
 		runLog.setLevel( Level.ALL );
-		Object lifecycle = new Object();
-		java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
-		final FunctionJobControl jobControl = new FunctionJobControl( null )
-		{
-			@Override
-			public void terminate()
-			{
-				synchronized ( lifecycle )
-				{
-					cancelled.set( true );
-					super.terminate();
-					engine.stop();
-				}
-			}
-
-			@Override
-			public void pause()
-			{
-				super.pause();
-				engine.pause();
-			}
-
-			@Override
-			public void resume()
-			{
-				super.resume();
-				engine.resume();
-			}
-		};
+		WorkflowJobControl jobControl = new WorkflowJobControl( engine );
 		TaskInfo task = TaskManager.getInstance().addTask( TaskInfo.WORKFLOW, path, jobControl, new JULLoggerAdapter( runLog ),
 				JournalRegistry.getCurrentJournal(), parameters, false, null );
 		if ( task == null )
@@ -463,11 +436,7 @@ public final class McpWorkflowSupport
 			{
 				try
 				{
-					synchronized ( lifecycle )
-					{
-						if ( !cancelled.get() )
-							engine.start();
-					}
+					jobControl.startWorkflow();
 				}
 				catch ( Throwable t )
 				{
@@ -483,6 +452,53 @@ public final class McpWorkflowSupport
 		result.put( "workflow", path.toString() );
 		result.put( "outputs", outputs );
 		return McpEnvelope.ok( result );
+	}
+
+	static final class WorkflowJobControl extends FunctionJobControl
+	{
+		private final Object lifecycle = new Object();
+		private final WorkflowEngine engine;
+		private boolean cancelled;
+
+		WorkflowJobControl( WorkflowEngine engine )
+		{
+			super( null );
+			this.engine = engine;
+		}
+
+		void startWorkflow()
+		{
+			engine.start( lifecycle, () -> !cancelled );
+		}
+
+		@Override
+		public void terminate()
+		{
+			synchronized ( lifecycle )
+			{
+				if ( cancelled )
+					return;
+				cancelled = true;
+				if ( getStatus() == JobControl.CREATED )
+					functionStarted();
+				super.terminate();
+			}
+			engine.stop();
+		}
+
+		@Override
+		public void pause()
+		{
+			super.pause();
+			engine.pause();
+		}
+
+		@Override
+		public void resume()
+		{
+			super.resume();
+			engine.resume();
+		}
 	}
 
 	/** As if the user had opened the project of the inputs: "$project$" in the workflow's defaults is that project. */

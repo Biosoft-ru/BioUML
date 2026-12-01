@@ -20,7 +20,7 @@ public final class AnalysisQuotaClient
     private record CachedQuota(Quota quota, long loadedAt) {}
 
     private final BiostoreConnector connector;
-    private final String serverSecret;
+    private volatile String serverSecret;
     private final LinkedHashMap<String, CachedQuota> cache = new LinkedHashMap<>();
     private long cacheRevision;
 
@@ -28,6 +28,27 @@ public final class AnalysisQuotaClient
     {
         this.connector = connector;
         this.serverSecret = serverSecret;
+    }
+
+    void updateSecret(String secret)
+    {
+        synchronized( cache )
+        {
+            if( !serverSecret.equals(secret) )
+            {
+                serverSecret = secret;
+                cache.clear();
+                cacheRevision++;
+            }
+        }
+    }
+
+    public static final class CredentialsRejectedException extends SecurityException
+    {
+        private CredentialsRejectedException()
+        {
+            super("BioStore rejected the analysis quota credentials");
+        }
     }
 
     /** Reports one sequence and indicates whether it should be retried. */
@@ -50,7 +71,7 @@ public final class AnalysisQuotaClient
             }
             if( "unauthorized".equals(response.getString("type", "")) )
             {
-                log.severe("BioStore rejected analysis usage credentials");
+                log.warning("BioStore rejected analysis usage credentials; the report will be retried");
                 return UsageResult.UNAUTHORIZED;
             }
             log.warning("BioStore did not acknowledge analysis usage");
@@ -90,7 +111,17 @@ public final class AnalysisQuotaClient
             revision = cacheRevision;
         }
 
-        Quota quota = fetchQuota(username);
+        Quota quota;
+        try
+        {
+            quota = fetchQuota(username);
+        }
+        catch( CredentialsRejectedException e )
+        {
+            if( !status )
+                throw e;
+            quota = null;
+        }
         synchronized( cache )
         {
             if( revision == cacheRevision )
@@ -113,6 +144,12 @@ public final class AnalysisQuotaClient
         catch( RuntimeException e )
         {
             return null;
+        }
+        if( response.get("type") != null && response.get("type").isString()
+                && "unauthorized".equals(response.get("type").asString()) )
+        {
+            log.warning("BioStore rejected analysis quota credentials");
+            throw new CredentialsRejectedException();
         }
         try
         {

@@ -82,7 +82,7 @@ public class WorkflowEngine implements JobControlListener
 
     protected Diagram workflow;
     protected ExecutionMap executionMap;
-    protected boolean terminated;
+    protected volatile boolean terminated;
     protected Set<ru.biosoft.access.core.DataElementPath> autoOpenPaths = new HashSet<>();
     protected Set<ru.biosoft.access.core.DataElementPath> temporaryPaths = new HashSet<>();
     protected Set<ru.biosoft.access.core.DataElementPath> outputs = new HashSet<>();
@@ -253,14 +253,29 @@ public class WorkflowEngine implements JobControlListener
      */
     public void start()
     {
-        if( jobControl != null )
+        prepareStart();
+        runAvailableAnalysis();
+    }
+
+    /** Serialize the start transition with cancellation, then schedule steps outside that lock. */
+    public void start(Object lifecycleLock, java.util.function.BooleanSupplier canStart)
+    {
+        synchronized( lifecycleLock )
         {
-            jobControl.functionStarted();
+            if( !canStart.getAsBoolean() )
+                return;
+            prepareStart();
         }
+        runAvailableAnalysis();
+    }
+
+    private void prepareStart()
+    {
         terminated = false;
         paused = false;
         ((WorkflowDiagramViewOptions)workflow.getViewOptions()).setAutoLayout(false);
-        runAvailableAnalysis();
+        if( jobControl != null )
+            jobControl.functionStarted();
     }
 
     protected void beforeStop()
@@ -609,7 +624,7 @@ public class WorkflowEngine implements JobControlListener
         else
         {
             WorkflowElement analysis = null;
-            while( ( analysis = executionMap.getAvailableElement() ) != null )
+            while( !terminated && ( analysis = executionMap.getAvailableElement() ) != null )
             {
                 scheduleElementExecution(analysis, this);
             }

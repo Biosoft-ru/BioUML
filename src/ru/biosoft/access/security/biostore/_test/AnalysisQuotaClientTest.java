@@ -82,6 +82,33 @@ public class AnalysisQuotaClientTest extends TestCase
         assertEquals(10L, client.getQuotaForStatus("user").leftSeconds());
     }
 
+    public void testExplicitRejectionBlocksLaunchAndStatusCanRecover()
+    {
+        StubConnector connector = new StubConnector();
+        connector.response = "{\"type\":\"unauthorized\"}";
+        AnalysisQuotaClient client = new AnalysisQuotaClient(connector, "old-secret");
+        assertNull(client.getQuotaForStatus("user"));
+        assertNull(client.getQuotaForStatus("user"));
+        assertEquals(1, connector.requests.size());
+        try
+        {
+            client.getQuota("user");
+            fail("An explicit authorization failure must reach the launch check");
+        }
+        catch( AnalysisQuotaClient.CredentialsRejectedException expected )
+        {
+            assertEquals(2, connector.requests.size());
+        }
+
+        assertEquals(AnalysisQuotaClient.UsageResult.UNAUTHORIZED, client.reportUsage("user", "task", 1, 15, false));
+        client.updateSecret("new-secret");
+        connector.response = "{\"type\":\"ok\"}";
+        assertEquals(AnalysisQuotaClient.UsageResult.ACKNOWLEDGED, client.reportUsage("user", "task", 1, 15, false));
+        Map<String, String> original = new java.util.HashMap<>(connector.requests.get(2));
+        assertEquals("old-secret", original.put("serverSecret", "new-secret"));
+        assertEquals(original, connector.requests.get(3));
+    }
+
     private static final class StubConnector extends BiostoreConnector
     {
         private final List<Map<String, String>> requests = new ArrayList<>();
