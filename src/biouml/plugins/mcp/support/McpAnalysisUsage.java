@@ -27,7 +27,13 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
 
     private record Report(long seconds, boolean last) {}
 
-    private final AnalysisQuotaClient client;
+    @FunctionalInterface
+    interface UsageReporter
+    {
+        AnalysisQuotaClient.UsageResult report(String user, String taskId, long sequence, long seconds, boolean last);
+    }
+
+    private final UsageReporter reporter;
     private final String user;
     private final String taskId = UUID.randomUUID().toString();
     private JobControl job;
@@ -47,23 +53,23 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
     {
         String user = McpRequestContext.getAuthenticatedUser();
         AnalysisQuotaClient client = McpAnalysisQuota.client();
-        return new McpAnalysisUsage(client, user, job);
+        return new McpAnalysisUsage(client == null ? null : client::reportUsage, user, job);
     }
 
     static McpAnalysisUsage trackTask(ru.biosoft.tasks.TaskInfo task)
     {
         McpAnalysisUsage usage = track(task.getJobControl());
-        if( usage.client != null )
+        if( usage.reporter != null )
             task.setTransient(METERED, Boolean.TRUE);
         return usage;
     }
 
-    private McpAnalysisUsage(AnalysisQuotaClient client, String user, JobControl job)
+    McpAnalysisUsage(UsageReporter reporter, String user, JobControl job)
     {
-        this.client = client;
+        this.reporter = reporter;
         this.user = user;
         this.job = job;
-        if( client == null )
+        if( reporter == null )
             return;
         if( job == null )
             start();
@@ -121,7 +127,7 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
         boolean started;
         synchronized( this )
         {
-            if( closed || client == null )
+            if( closed || reporter == null )
                 return;
             closed = true;
             pause();
@@ -160,7 +166,7 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
                     }
                     next = pending;
                 }
-                var result = client.reportUsage(user, taskId, sequence, next.seconds(), next.last());
+                var result = reporter.report(user, taskId, sequence, next.seconds(), next.last());
                 synchronized( this )
                 {
                     if( result != AnalysisQuotaClient.UsageResult.ACKNOWLEDGED )

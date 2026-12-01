@@ -131,7 +131,13 @@ public class RunWorkflowAnalysis extends AnalysisMethodSupport<RunWorkflowAnalys
         void startChild(WorkflowEngine engine, long expectedGeneration)
         {
             engine.start(lifecycle, () -> {
-                if( generation != expectedGeneration || getStatus() == TERMINATED_BY_REQUEST )
+                if( getStatus() == TERMINATED_BY_REQUEST )
+                {
+                    // With no attached child, there is no engine adapter to finish this job.
+                    end();
+                    return false;
+                }
+                if( generation != expectedGeneration )
                     return false;
                 child = engine;
                 return getStatus() != PAUSED;

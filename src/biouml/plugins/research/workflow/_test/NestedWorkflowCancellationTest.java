@@ -11,6 +11,8 @@ import biouml.plugins.research.workflow.engine.WorkflowEngine;
 import ru.biosoft.access._test.AbstractBioUMLTest;
 import ru.biosoft.jobcontrol.JobControl;
 import ru.biosoft.jobcontrol.JobControlListener;
+import ru.biosoft.jobcontrol.JobControlEvent;
+import ru.biosoft.jobcontrol.JobControlListenerAdapter;
 
 public class NestedWorkflowCancellationTest extends AbstractBioUMLTest
 {
@@ -30,12 +32,22 @@ public class NestedWorkflowCancellationTest extends AbstractBioUMLTest
     public void testParentCancellationDuringChildCreationPreventsStart() throws Exception
     {
         var control = new RunWorkflowAnalysis(null, "parent").new SubWorkflowJobControl();
+        AtomicInteger endings = new AtomicInteger();
+        control.addListener(new JobControlListenerAdapter()
+        {
+            @Override
+            public void jobTerminated(JobControlEvent event)
+            {
+                endings.incrementAndGet();
+            }
+        });
         control.begin();
         var child = new QueuedWorkflow(control);
         control.terminate();
         control.startChild(child, 0);
         assertTrue(child.tasks.isEmpty());
         assertEquals(JobControl.TERMINATED_BY_REQUEST, control.getStatus());
+        assertEquals(1, endings.get());
     }
 
     public void testNestedPauseInvalidatesQueuedChildStep() throws Exception
