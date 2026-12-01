@@ -30,7 +30,7 @@ public class WDLParser
 	private boolean isNextExecEngineAttribute()
 	{
 		int kind = getToken(1).kind;
-		if (kind != SYMBOL && kind != IN && kind != VERSION)
+		if (kind != SYMBOL && kind != IN && kind != VERSION && kind != NULL)
 			return false;
 		int index = 2;
 		while (getToken(index).kind == EOL)
@@ -291,7 +291,7 @@ void meta() #Meta:
     (
         metablock()
         (
-            LOOKAHEAD((<EOL>)+ (<SYMBOL> | <IN> | <VERSION>))
+            LOOKAHEAD((<EOL>)+ (<SYMBOL> | <IN> | <VERSION> | <NULL>))
             (sepEol())+
             metablock()
         )*
@@ -312,7 +312,7 @@ void parameter_meta() #Meta:
         (
             LOOKAHEAD(
                 (<EOL>)+
-                (<SYMBOL> | <IN> | <VERSION>)
+                (<SYMBOL> | <IN> | <VERSION> | <NULL>)
             )
             (sepEol())+
             metablock()
@@ -384,7 +384,7 @@ void metaMap() #Map:
         (
             LOOKAHEAD(
                 (<EOL>)* <COMMA> (<EOL>)*
-                (<SYMBOL> | <VERSION> | <IN>) (<EOL>)* <COLON>
+                (<SYMBOL> | <VERSION> | <IN> | <NULL>) (<EOL>)* <COLON>
             )
             (sepEol())*
             (<COMMA> #Comma)
@@ -404,7 +404,7 @@ void metaMap() #Map:
 void metaKeyValue() #KeyValue:
 {}
 {
-	( < SYMBOL > | < IN > | < VERSION > ) {jjtThis.setKey(token.image);}
+	( < SYMBOL > | < IN > | < VERSION > | < NULL > ) {jjtThis.setKey(token.image);}
 	(sepEol())*
 	(< COLON > #Colon) 
 	(sepEol())*
@@ -535,7 +535,7 @@ void call() #Call:
                 (
                     LOOKAHEAD(
                         (<EOL>)* <COMMA> (<EOL>)*
-                        (<SYMBOL> | <IN> | <VERSION>)
+                        (<SYMBOL> | <IN> | <VERSION> | <NULL>)
                     )
                     (sepEol())*
                     (< COMMA > #Comma)
@@ -558,7 +558,7 @@ void subSymbol() #SubSymbol:
 void equationSymbol() #Symbol:
 {Token name;}
 {
-    (name = <SYMBOL> | name = <IN> | name = <VERSION>)
+    (name = <SYMBOL> | name = <IN> | name = <VERSION> | name = <NULL>)
     {
         jjtThis.setName(name.image);
     }
@@ -585,7 +585,7 @@ void runtime() #Runtime:
     (sepEol())*
     execEngineBlock()
     (
-        LOOKAHEAD((<EOL>)* (<SYMBOL> | <IN> | <VERSION>) (<EOL>)* <COLON>)
+        LOOKAHEAD((<EOL>)* (<SYMBOL> | <IN> | <VERSION> | <NULL>) (<EOL>)* <COLON>)
         (sepEol())*
         execEngineBlock()
     )*
@@ -671,7 +671,7 @@ void output() #Output:
     ((< BRACE_L > {jjtThis.setElement(token.image);}) #RegularFormulaElement)
     (
         sepEol()
-        | LOOKAHEAD(<SYMBOL> <DOT> <STAR>) wildcardOutput()
+        | LOOKAHEAD((<SYMBOL> | <NULL>) <DOT> <STAR>) wildcardOutput()
         | declaration(true)
     )*
     ((< BRACE_R > {jjtThis.setElement(token.image);}) #RegularFormulaElement)
@@ -716,7 +716,7 @@ void type():
 }
 {
 	(
-	    ((< PRIMITIVE_TYPE > | < OBJECT_TYPE > | < SYMBOL > | < IN >)
+	    ((< PRIMITIVE_TYPE > | < OBJECT_TYPE > | < SYMBOL > | < IN > | < NULL >)
 	    #Type)
 	    | arrayType()
 	    | mapType() 
@@ -804,7 +804,7 @@ void expression() #Expression:
                | <AND> | <OR> | <EQUAL>
                | <TRIANGULAR_BRACKET_L> | <TRIANGULAR_BRACKET_R>) )
             |
-            ( <SYMBOL> | <IN> | <VERSION> | <TRUE_OR_FALSE> | <NOT>
+            ( <SYMBOL> | <IN> | <VERSION> | <NULL> | <TRUE_OR_FALSE> | <NOT>
               | <FLOATING_POINT_LITERAL> | <INTEGER> | <TEXT_STRING>
               | <BRAKET_L> | <SQUARE_BRACKET_L> | <BRACE_L>
               | <NONE> | <IF> | <OBJECT> ),
@@ -878,7 +878,7 @@ void subsymbolChain() #SubSymbol:
 void constructor() #Constructor:
 {}
 {
-    (< OBJECT > | < SYMBOL > | < IN > | < VERSION >) {jjtThis.setName(token.image);}
+    (< OBJECT > | < SYMBOL > | < IN > | < VERSION > | < NULL >) {jjtThis.setName(token.image);}
     (sepEol())*
     ((< BRACE_L > {jjtThis.setElement(token.image);}) #RegularFormulaElement)
     (sepEol())*
@@ -887,7 +887,7 @@ void constructor() #Constructor:
         (
             LOOKAHEAD(
                 (<EOL>)* <COMMA> (<EOL>)*
-                (<SYMBOL> | <IN> | <VERSION>)
+                (<SYMBOL> | <IN> | <VERSION> | <NULL>)
             )
             (sepEol())*
             (< COMMA > #Comma)
@@ -903,7 +903,7 @@ void constructor() #Constructor:
 void constructorKeyValue() #KeyValue:
 {Token key;}
 {
-	( key = < SYMBOL > | key = < IN > | key = < VERSION > ) {jjtThis.setKey(key.image);}
+	( key = < SYMBOL > | key = < IN > | key = < VERSION > | key = < NULL > ) {jjtThis.setKey(key.image);}
 	(sepEol())*
 	(< COLON > #Colon) 
 	(sepEol())*
@@ -938,7 +938,7 @@ void text() #Text:
 void function() #Function:
 {Token name;}
 {
-    ( name = < SYMBOL > | name = < IN > | name = < VERSION > ){jjtThis.setName(name.image); }
+    ( name = < SYMBOL > | name = < IN > | name = < VERSION > | name = < NULL > ){jjtThis.setName(name.image); }
     (< BRAKET_L > {jjtThis.setElement(token.image);} #RegularFormulaElement)
     (sepEol())*
     (
@@ -969,6 +969,7 @@ void regularFormulaElement() #RegularFormulaElement:
             | < FLOATING_POINT_LITERAL > {jjtThis.setNumber(true);}
             | < INTEGER > {jjtThis.setNumber(true);}
 			| < VERSION > {jjtThis.setVariable(true);}
+			| < NULL > {jjtThis.setVariable(true);}
     ){jjtThis.setElement(token.image);}
 }
 void as() #As:
@@ -983,7 +984,7 @@ String symbol() #Symbol:
     Token name;
 }
 {
-    (name = <SYMBOL> | name = <IN> | name = <VERSION>)
+    (name = <SYMBOL> | name = <IN> | name = <VERSION> | name = <NULL>)
     {
         jjtThis.setName(name.image);
         return name.image;
@@ -1029,7 +1030,7 @@ void map() #Map:
             LOOKAHEAD(
                 (<EOL>)* <COMMA> (<EOL>)*
                 ( <BRACE_L> | <BRAKET_L> | <SQUARE_BRACKET_L>
-                | <SYMBOL> | <IN> | <VERSION>
+                | <SYMBOL> | <IN> | <VERSION> | <NULL>
                 | <TEXT_STRING> | <INTEGER> | <FLOATING_POINT_LITERAL>
                 | <TRUE_OR_FALSE> | <IF> | <OBJECT> | <NONE>
                 | <NOT> | <MINUS> | <PLUS> )
@@ -1058,6 +1059,7 @@ String primitiveKey():
       | key = <SYMBOL>
       | key = <IN>
       | key = <VERSION>
+      | key = <NULL>
     )
     {
         return key.image;

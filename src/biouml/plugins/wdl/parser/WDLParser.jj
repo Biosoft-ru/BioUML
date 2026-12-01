@@ -34,7 +34,7 @@ public class WDLParser/*@bgen(jjtree)*/implements WDLParserTreeConstants/*@egen*
 	private boolean isNextExecEngineAttribute()
 	{
 		int kind = getToken(1).kind;
-		if (kind != SYMBOL && kind != IN && kind != VERSION)
+		if (kind != SYMBOL && kind != IN && kind != VERSION && kind != NULL)
 			return false;
 		int index = 2;
 		while (getToken(index).kind == EOL)
@@ -447,7 +447,7 @@ void meta()      :
     (
         metablock()
         (
-            LOOKAHEAD((<EOL>)+ (<SYMBOL> | <IN> | <VERSION>))
+            LOOKAHEAD((<EOL>)+ (<SYMBOL> | <IN> | <VERSION> | <NULL>))
             (sepEol())+
             metablock()
         )*
@@ -538,7 +538,7 @@ void parameter_meta()      :
         (
             LOOKAHEAD(
                 (<EOL>)+
-                (<SYMBOL> | <IN> | <VERSION>)
+                (<SYMBOL> | <IN> | <VERSION> | <NULL>)
             )
             (sepEol())+
             metablock()
@@ -794,7 +794,7 @@ void metaMap()     :
         (
             LOOKAHEAD(
                 (<EOL>)* <COMMA> (<EOL>)*
-                (<SYMBOL> | <VERSION> | <IN>) (<EOL>)* <COLON>
+                (<SYMBOL> | <VERSION> | <IN> | <NULL>) (<EOL>)* <COLON>
             )
             (sepEol())*
             (/*@bgen(jjtree) Comma */
@@ -893,7 +893,7 @@ void metaKeyValue()          :
 {/*@bgen(jjtree) KeyValue */
         try {
 /*@egen*/
-	( < SYMBOL > | < IN > | < VERSION > ) {jjtn000.setKey(token.image);}
+	( < SYMBOL > | < IN > | < VERSION > | < NULL > ) {jjtn000.setKey(token.image);}
 	(sepEol())*
 	(/*@bgen(jjtree) Colon */
          {
@@ -1673,7 +1673,7 @@ void call()      :
                 (
                     LOOKAHEAD(
                         (<EOL>)* <COMMA> (<EOL>)*
-                        (<SYMBOL> | <IN> | <VERSION>)
+                        (<SYMBOL> | <IN> | <VERSION> | <NULL>)
                     )
                     (sepEol())*
                     (/*@bgen(jjtree) Comma */
@@ -1803,7 +1803,7 @@ void equationSymbol()        :
 {/*@bgen(jjtree) Symbol */
     try {
 /*@egen*/
-    (name = <SYMBOL> | name = <IN> | name = <VERSION>)
+    (name = <SYMBOL> | name = <IN> | name = <VERSION> | name = <NULL>)
     {
         jjtn000.setName(name.image);
     }
@@ -1894,7 +1894,7 @@ void runtime()         :
     (sepEol())*
     execEngineBlock()
     (
-        LOOKAHEAD((<EOL>)* (<SYMBOL> | <IN> | <VERSION>) (<EOL>)* <COLON>)
+        LOOKAHEAD((<EOL>)* (<SYMBOL> | <IN> | <VERSION> | <NULL>) (<EOL>)* <COLON>)
         (sepEol())*
         execEngineBlock()
     )*
@@ -2289,7 +2289,7 @@ void output()        :
 /*@egen*/                       )
     (
         sepEol()
-        | LOOKAHEAD(<SYMBOL> <DOT> <STAR>) wildcardOutput()
+        | LOOKAHEAD((<SYMBOL> | <NULL>) <DOT> <STAR>) wildcardOutput()
         | declaration(true)
     )*
     (/*@bgen(jjtree) RegularFormulaElement */
@@ -2561,7 +2561,7 @@ void type():
                jjtn001.jjtSetFirstToken(getToken(1));
              }
              try {
-/*@egen*/(< PRIMITIVE_TYPE > | < OBJECT_TYPE > | < SYMBOL > | < IN >)/*@bgen(jjtree)*/
+/*@egen*/(< PRIMITIVE_TYPE > | < OBJECT_TYPE > | < SYMBOL > | < IN > | < NULL >)/*@bgen(jjtree)*/
              } finally {
                if (jjtc001) {
                  jjtree.closeNodeScope(jjtn001, true);
@@ -3010,7 +3010,7 @@ void expression()            :
                | <AND> | <OR> | <EQUAL>
                | <TRIANGULAR_BRACKET_L> | <TRIANGULAR_BRACKET_R>) )
             |
-            ( <SYMBOL> | <IN> | <VERSION> | <TRUE_OR_FALSE> | <NOT>
+            ( <SYMBOL> | <IN> | <VERSION> | <NULL> | <TRUE_OR_FALSE> | <NOT>
               | <FLOATING_POINT_LITERAL> | <INTEGER> | <TEXT_STRING>
               | <BRAKET_L> | <SQUARE_BRACKET_L> | <BRACE_L>
               | <NONE> | <IF> | <OBJECT> ),
@@ -3253,7 +3253,7 @@ void constructor()             :
 {/*@bgen(jjtree) Constructor */
     try {
 /*@egen*/
-    (< OBJECT > | < SYMBOL > | < IN > | < VERSION >) {jjtn000.setName(token.image);}
+    (< OBJECT > | < SYMBOL > | < IN > | < VERSION > | < NULL >) {jjtn000.setName(token.image);}
     (sepEol())*
     (/*@bgen(jjtree) RegularFormulaElement */
      {
@@ -3283,7 +3283,7 @@ void constructor()             :
         (
             LOOKAHEAD(
                 (<EOL>)* <COMMA> (<EOL>)*
-                (<SYMBOL> | <IN> | <VERSION>)
+                (<SYMBOL> | <IN> | <VERSION> | <NULL>)
             )
             (sepEol())*
             (/*@bgen(jjtree) Comma */
@@ -3378,7 +3378,7 @@ void constructorKeyValue()          :
 {/*@bgen(jjtree) KeyValue */
         try {
 /*@egen*/
-	( key = < SYMBOL > | key = < IN > | key = < VERSION > ) {jjtn000.setKey(key.image);}
+	( key = < SYMBOL > | key = < IN > | key = < VERSION > | key = < NULL > ) {jjtn000.setKey(key.image);}
 	(sepEol())*
 	(/*@bgen(jjtree) Colon */
          {
@@ -3532,7 +3532,7 @@ void function()          :
 {/*@bgen(jjtree) Function */
     try {
 /*@egen*/
-    ( name = < SYMBOL > | name = < IN > | name = < VERSION > ){jjtn000.setName(name.image); }
+    ( name = < SYMBOL > | name = < IN > | name = < VERSION > | name = < NULL > ){jjtn000.setName(name.image); }
     (< BRAKET_L >/*@bgen(jjtree) RegularFormulaElement */
                   {
                     AstRegularFormulaElement jjtn001 = new AstRegularFormulaElement(JJTREGULARFORMULAELEMENT);
@@ -3648,6 +3648,7 @@ void regularFormulaElement()                       :
             | < FLOATING_POINT_LITERAL > {jjtn000.setNumber(true);}
             | < INTEGER > {jjtn000.setNumber(true);}
 			| < VERSION > {jjtn000.setVariable(true);}
+			| < NULL > {jjtn000.setVariable(true);}
     )/*@bgen(jjtree)*/
      {
        jjtree.closeNodeScope(jjtn000, true);
@@ -3710,7 +3711,7 @@ String symbol()        :
 {/*@bgen(jjtree) Symbol */
     try {
 /*@egen*/
-    (name = <SYMBOL> | name = <IN> | name = <VERSION>)/*@bgen(jjtree)*/
+    (name = <SYMBOL> | name = <IN> | name = <VERSION> | name = <NULL>)/*@bgen(jjtree)*/
     {
       jjtree.closeNodeScope(jjtn000, true);
       jjtc000 = false;
@@ -3897,7 +3898,7 @@ void map()     :
             LOOKAHEAD(
                 (<EOL>)* <COMMA> (<EOL>)*
                 ( <BRACE_L> | <BRAKET_L> | <SQUARE_BRACKET_L>
-                | <SYMBOL> | <IN> | <VERSION>
+                | <SYMBOL> | <IN> | <VERSION> | <NULL>
                 | <TEXT_STRING> | <INTEGER> | <FLOATING_POINT_LITERAL>
                 | <TRUE_OR_FALSE> | <IF> | <OBJECT> | <NONE>
                 | <NOT> | <MINUS> | <PLUS> )
@@ -3998,6 +3999,7 @@ String primitiveKey():
       | key = <SYMBOL>
       | key = <IN>
       | key = <VERSION>
+      | key = <NULL>
     )
     {
         return key.image;
