@@ -1,6 +1,10 @@
+enum Wdl { WDL_NULL }
+
+def wdlNull() { Wdl.WDL_NULL }
+
 def noNull(value)
 {
-    if (value == null || value == "NO_VALUE")
+    if (value == null || value == Wdl.WDL_NULL)
     {
         error("ERROR: Required input was not provided")
     }
@@ -9,7 +13,7 @@ def noNull(value)
 
 def fileOrNull(value) 
 {
-    if (value == null || value == "NO_VALUE")
+    if (value == null || value == Wdl.WDL_NULL)
         return null
 
     return file(value)
@@ -17,7 +21,7 @@ def fileOrNull(value)
 
 def orNull(x) 
 {
-    return x == null ? "NO_VALUE" : x
+    return x == null ? Wdl.WDL_NULL : x
 }
 
 def basename_wdl(path, suffix = null) 
@@ -46,12 +50,12 @@ def matches_wdl(input, pattern)
 def find_wdl(input, pattern) 
 {
     if (input == null || pattern == null)
-        return "NO_VALUE"
+        return Wdl.WDL_NULL
 
     def matcher = java.util.regex.Pattern.compile(pattern.toString()).matcher(input.toString())
 
     if (!matcher.find())
-        return "NO_VALUE"
+        return Wdl.WDL_NULL
 
     return matcher.group()
 }
@@ -122,7 +126,7 @@ def chunk_wdl(array, n)
 
 def getDefault(value, defaultValue) 
 {
-    return value == null || value == "NO_VALUE" ? defaultValue : value
+    return value == null || value == Wdl.WDL_NULL ? defaultValue : value
 }
 
 def toChannel(arr) 
@@ -146,7 +150,7 @@ def select_first_value_wdl(value)
 {
     if (!(value instanceof Collection))
         throw new IllegalArgumentException("select_first_wdl expects an array, received: ${value?.getClass()?.name}")
-    def item = value.find { it != null && it != "NO_VALUE" }
+    def item = value.find { it != null && it != Wdl.WDL_NULL }
     if (item != null)
         return item
     else   
@@ -159,12 +163,12 @@ def select_all_wdl(array)
     {
         return array.map { value -> select_all_wdl(value) }
     }
-    return array.findAll { it != null && it != "NO_VALUE" }
+    return array.findAll { it != null && it != Wdl.WDL_NULL }
 }
 
 def defined_wdl(val) 
 {
-    return val != null && val != "NO_VALUE"
+    return val != null && val != Wdl.WDL_NULL
 }
 
 def read_string_wdl(filePath)
@@ -340,7 +344,7 @@ def write_objects_wdl(objects)
 
 def glob_wdl(pattern, workDir)
 {
-    if (pattern == null || pattern == "NO_VALUE")
+    if (pattern == null || pattern == Wdl.WDL_NULL)
         return []
 
     def baseDir = workDir.toAbsolutePath().normalize()
@@ -371,7 +375,7 @@ def read_file(filePath)
         file = filePath
     else
         file = new File(filePath.toString())
-    
+
     return file
 }
 
@@ -492,7 +496,7 @@ def combineAll(inputs)
 
 def wdl_to_string(value) 
 {
-    if (value == null)
+    if (value == null || value == Wdl.WDL_NULL)
         return null
 
     if (value instanceof Float || value instanceof Double || value instanceof BigDecimal)
@@ -587,7 +591,7 @@ def contains_key_wdl(value, key)
         return key.every { part ->
             if (!(current instanceof Map))
                 return false
- 
+
             if (!current.containsKey(part))
                 return false
 
@@ -623,17 +627,36 @@ def round_wdl(val)
 // write_json(X) -> File
 // Writes JSON and returns path
 // ------------------------------------
+def normalizeMissingValues(value)
+{
+    if (value == Wdl.WDL_NULL)
+        return null
+
+    if (value instanceof Map)
+        return value.collectEntries { key, item -> [(key): normalizeMissingValues(item)] }
+
+    if (value instanceof Collection)
+        return value.collect { item -> normalizeMissingValues(item) }
+
+    if (value != null && value.getClass().isArray())
+        return (0..<java.lang.reflect.Array.getLength(value)).collect { i ->
+            normalizeMissingValues(java.lang.reflect.Array.get(value, i))
+        }
+
+    return value
+}
+
 def write_json_wdl(value, fileName) 
 {
     def file = new File(fileName)
-    file.text = groovy.json.JsonOutput.toJson(value)
+    file.text = groovy.json.JsonOutput.toJson(normalizeMissingValues(value))
     return file.path
 }
 
 def write_json_wdl(value) 
 {
     def file = File.createTempFile("wdl_", ".json")
-    file.text = addSpacesOutsideStrings(groovy.json.JsonOutput.toJson(value))
+    file.text = addSpacesOutsideStrings(groovy.json.JsonOutput.toJson(normalizeMissingValues(value)))
     return file.path
 }
 
@@ -719,8 +742,8 @@ def suffix_wdl(suffixValue, values)
 
 def read_lines_wdl2(filePath)
 {
-    if (filePath == null || filePath == "NO_VALUE")
-        return "NO_VALUE"
+    if (filePath == null || filePath == Wdl.WDL_NULL)
+        return Wdl.WDL_NULL
 
     if (filePath instanceof groovyx.gpars.dataflow.DataflowReadChannel)
         return filePath.map { f -> read_lines_wdl(f) }
@@ -733,8 +756,8 @@ def read_lines_wdl2(filePath)
 
 def read_lines_wdl(filePath)
 {
-    if (filePath == null || filePath == "NO_VALUE")
-        return "NO_VALUE"
+    if (filePath == null || filePath == Wdl.WDL_NULL)
+        return Wdl.WDL_NULL
 
     if (filePath instanceof groovyx.gpars.dataflow.DataflowReadChannel)
         return filePath.map { f -> read_lines_wdl(f) }
@@ -834,7 +857,7 @@ def size_wdl(value, unit = 'B')
         "Unsupported size unit: '${unit}'"
     )
 }
- 
+
 def size_bash(pathExpr, unit = 'B')
 {
     def divisor
@@ -1034,6 +1057,9 @@ def copyOutputFile2(value, java.nio.file.Path targetDir, String name)
 
 def normalizeOutputValue(value) 
 {
+    if (value == Wdl.WDL_NULL)
+        return null
+
     if (value instanceof java.nio.file.Path)
         return value.toString()
 
@@ -1058,6 +1084,9 @@ def pair(left, right)
 
 def stringify_wdl(x) 
 {
+    if (x == Wdl.WDL_NULL)
+        return null
+
     if (x instanceof List)
         return '[' + x.collect { stringify_wdl(it) }.join(', ') + ']'
     if (x instanceof String)
@@ -1145,7 +1174,7 @@ def saveOutput(channel, String outputType, String outputName, String outputDirec
 
 def serializeOutputValue2(def value, java.nio.file.Path outputDir, boolean isWSL) 
 {
-    if (value == null)
+    if (value == null || value == Wdl.WDL_NULL)
         return null
 
     /*
@@ -1369,7 +1398,7 @@ String normalizeJsonPath(java.nio.file.Path path)
 
 def sep_wdl(separator, values, workDir = null) 
 {
-    if (values == null || values == "NO_VALUE")
+    if (values == null || values == Wdl.WDL_NULL)
         return ""
 
     List items
@@ -1408,7 +1437,7 @@ def sep_wdl(separator, values, workDir = null)
 
 def sep_element_wdl(value, workDir = null) 
 {
-    if (value == null || value == "NO_VALUE")
+    if (value == null || value == Wdl.WDL_NULL)
         return ""
 
     String className = value.getClass().getName()
@@ -1481,7 +1510,7 @@ def serializeOutputValue(
     boolean isWSL
 )
 {
-    if (value == null || value == "NO_VALUE")
+    if (value == null || value == Wdl.WDL_NULL)
         return null
 
     if (value instanceof java.nio.file.Path)
@@ -1777,7 +1806,7 @@ def addConditionalValues(context, valueChannels, conditionalContext)
                 if (accepted)
                     newContext.add(values.get(conditionalIndex[0]))
                 else
-                    newContext.add("NO_VALUE")
+                    newContext.add(Wdl.WDL_NULL)
             }
 
             if (accepted)
@@ -1831,8 +1860,8 @@ def contextValue(context, index)
 
 def optFile(value, workDir)
 {
-    if (value == null || value == "NO_VALUE")
-        return "NO_VALUE"
+    if (value == null || value == Wdl.WDL_NULL)
+        return Wdl.WDL_NULL
 
     def path = java.nio.file.Path.of(value.toString())
 
@@ -1842,7 +1871,7 @@ def optFile(value, workDir)
     path = path.toAbsolutePath().normalize()
 
     if (!java.nio.file.Files.isRegularFile(path))
-        return "NO_VALUE"
+        return Wdl.WDL_NULL
 
     return path
 }
