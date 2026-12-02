@@ -185,7 +185,6 @@ final class ProjectDeletion
     void removeDirectory(Pending state) throws IOException
     {
         verifyDirectory( state );
-        FilePool.closeUnder( directory );
         deleteTree( directory );
     }
 
@@ -194,38 +193,69 @@ final class ProjectDeletion
         if( Files.notExists( directory, LinkOption.NOFOLLOW_LINKS ) )
             return;
 
-        try
+        IOException failure = null;
+        for( int attempt = 0; attempt < 3; attempt++ )
         {
-            Files.walkFileTree( directory, new SimpleFileVisitor<Path>()
+            FilePool.closeUnder( directory );
+            try
             {
-                @Override
-                public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) throws IOException
+                walkDelete( directory );
+                failure = null;
+                break;
+            }
+            catch( IOException e )
+            {
+                failure = e;
+                if( attempt < 2 )
                 {
-                    Files.deleteIfExists( file );
-                    return FileVisitResult.CONTINUE;
+                    //An abandoned but unclosed stream is closed by the JDK cleaner once the
+                    //stream object becomes unreachable; give it a chance before retrying.
+                    System.gc();
+                    try
+                    {
+                        Thread.sleep( 500 );
+                    }
+                    catch( InterruptedException interrupted )
+                    {
+                        Thread.currentThread().interrupt();
+                        throw failure;
+                    }
                 }
-
-                @Override
-                public FileVisitResult postVisitDirectory(Path dir, IOException error) throws IOException
-                {
-                    if( error != null )
-                        throw error;
-                    Files.deleteIfExists( dir );
-                    return FileVisitResult.CONTINUE;
-                }
-            } );
+            }
         }
-        catch( IOException e )
+        if( failure != null )
         {
             String held = openHandlesIn( directory );
             if( held.isEmpty() )
-                throw e;
-            throw new IOException( e.getMessage() + ". Files still open by this JVM: " + held
-                    + " (on NFS such files become undeletable .nfs* entries until the handle is closed)", e );
+                throw failure;
+            throw new IOException( failure.getMessage() + ". Files still open by this JVM: " + held
+                    + " (on NFS such files become undeletable .nfs* entries until the handle is closed)", failure );
         }
 
         if( !Files.notExists( directory, LinkOption.NOFOLLOW_LINKS ) )
             throw new IOException( "Project directory remains after deletion: " + directory );
+    }
+
+    private static void walkDelete(Path directory) throws IOException
+    {
+        Files.walkFileTree( directory, new SimpleFileVisitor<Path>()
+        {
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) throws IOException
+            {
+                Files.deleteIfExists( file );
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult postVisitDirectory(Path dir, IOException error) throws IOException
+            {
+                if( error != null )
+                    throw error;
+                Files.deleteIfExists( dir );
+                return FileVisitResult.CONTINUE;
+            }
+        } );
     }
 
     /**
