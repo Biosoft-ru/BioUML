@@ -687,6 +687,10 @@ public final class McpAnalysisSupport
 			return McpEnvelope.error( McpConstants.CODE_INTERNAL, "parameter validation error: " + e.getClass().getSimpleName() + ": " + e.getMessage() );
 		}
 
+		McpEnvelope quotaError = McpAnalysisQuota.check();
+		if ( quotaError != null )
+			return quotaError;
+
 		// as if the user had opened the output's project: the run is journalled there and sees it as the current project
 		McpProjectContext.useProjectOf( bean );
 
@@ -694,7 +698,11 @@ public final class McpAnalysisSupport
 		{
 			try
 			{
-				Object result = method.justAnalyzeAndPut();
+				Object result;
+				try ( McpAnalysisUsage usage = McpAnalysisUsage.track( null ) )
+				{
+					result = method.justAnalyzeAndPut();
+				}
 				// Persist the analysis metadata (analysisName + params) onto the produced result
 				// collection so it can be re-run via repeatAnalysis. This mirrors what the job
 				// control lifecycle (AnalysisJobControl) does after an async run; a direct sync
@@ -710,8 +718,7 @@ public final class McpAnalysisSupport
 		// Async: queue it.
 		try
 		{
-			TaskManager tm = TaskManager.getInstance();
-			TaskInfo info = tm.addAnalysisTask( method, true );
+			TaskInfo info = submitMeteredAnalysis( method );
 			Map<String, Object> result = new LinkedHashMap<String, Object>();
 			result.put( "taskId", info.getName() );
 			result.put( "status", statusOf( safeStatus( info ) ) );
@@ -946,6 +953,7 @@ public final class McpAnalysisSupport
 			return McpEnvelope.error( McpConstants.CODE_NOT_FOUND, "no provider registered for prefix: tasks" );
 		Map<String, Object> resp;
 		String log;
+		boolean metered;
 		try
 		{
 			// another user's task: the provider answers with nothing, and its log must not be read either
@@ -956,6 +964,7 @@ public final class McpAnalysisSupport
 			if ( owned == null )
 				return McpEnvelope.error( McpConstants.CODE_NOT_FOUND, "no task named: " + taskId );
 			log = owned.getLogInfo();
+			metered = Boolean.TRUE.equals( owned.getTransient( McpAnalysisUsage.METERED ) );
 			resp = McpProviderSupport.withUserSession( McpConstants.TASK_USER,
 					() -> McpProviderSupport.responseMap( (WebJSONProviderSupport) provider, "tasks", "status", params ) );
 		}
@@ -981,6 +990,12 @@ public final class McpAnalysisSupport
 		Object values = resp.get( JSONResponse.ATTR_VALUES );
 		m.put( "textStatus", values instanceof java.util.List && ! ( (java.util.List<?>) values ).isEmpty() ? ( (java.util.List<?>) values ).get( 0 ) : null );
 		m.putAll( summarizeLog( log ) );
+		if ( metered && known && ( (Number) status ).intValue() == JobControl.RUNNING )
+		{
+			McpEnvelope quota = McpAnalysisQuota.exhausted( true );
+			if ( quota != null )
+				m.put( "analysisQuota", quota.toMap() );
+		}
 		return McpEnvelope.ok( m );
 	}
 
@@ -1229,12 +1244,20 @@ public final class McpAnalysisSupport
 		if ( !( method instanceof AnalysisMethodSupport ) )
 			return McpEnvelope.error( McpConstants.CODE_INTERNAL, "stored analysis is not runnable: " + ( method == null ? "null" : method.getClass().getName() ) );
 		AnalysisMethodSupport<?> support = (AnalysisMethodSupport<?>) method;
+		McpEnvelope quotaError = McpAnalysisQuota.check();
+		if ( quotaError != null )
+			return quotaError;
+
 		McpProjectContext.useProjectOf( support.getParameters() );
 		if ( sync )
 		{
 			try
 			{
-				Object result = support.justAnalyzeAndPut();
+				Object result;
+				try ( McpAnalysisUsage usage = McpAnalysisUsage.track( null ) )
+				{
+					result = support.justAnalyzeAndPut();
+				}
 				persistResult( support, result );
 				return McpEnvelope.ok( describeResult( result, resultPath ) );
 			}
@@ -1245,7 +1268,7 @@ public final class McpAnalysisSupport
 		}
 		try
 		{
-			TaskInfo info = TaskManager.getInstance().addAnalysisTask( support, true );
+			TaskInfo info = submitMeteredAnalysis( support );
 			Map<String, Object> m = new LinkedHashMap<String, Object>();
 			m.put( "taskId", info.getName() );
 			m.put( "status", statusOf( safeStatus( info ) ) );
@@ -1258,6 +1281,25 @@ public final class McpAnalysisSupport
 	}
 
 	// ---------------------------------------------------------------- get result
+
+	private static TaskInfo submitMeteredAnalysis( AnalysisMethod method )
+	{
+		TaskManager manager = TaskManager.getInstance();
+		TaskInfo task = manager.addAnalysisTask( method, false );
+		if ( task == null )
+			throw new IllegalStateException( "could not create analysis task" );
+		McpAnalysisUsage usage = McpAnalysisUsage.trackTask( task );
+		try
+		{
+			manager.runTask( task );
+			return task;
+		}
+		catch ( RuntimeException | Error failure )
+		{
+			usage.close();
+			throw failure;
+		}
+	}
 
 	/**
 	 * Read an analysis output collection: a {@link TableDataCollection} yields column names/types

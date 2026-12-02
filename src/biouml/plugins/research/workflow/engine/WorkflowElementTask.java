@@ -16,12 +16,20 @@ public class WorkflowElementTask extends AbstractTask
 {
     private WorkflowElement element;
     private JobControlListener listener;
+    private final java.util.function.BooleanSupplier canStart;
 
     public WorkflowElementTask(String name, WorkflowElement element, JobControlListener listener)
+    {
+        this(name, element, listener, () -> true);
+    }
+
+    WorkflowElementTask(String name, WorkflowElement element, JobControlListener listener,
+            java.util.function.BooleanSupplier canStart)
     {
         super("Workflow: "+name+" (user: "+SecurityManager.getSessionUser()+")");
         this.element = element;
         this.listener = listener;
+        this.canStart = canStart;
         if(element.getJobControl() != null)
         {
             element.getJobControl().addListener(new JobControlListenerAdapter()
@@ -41,7 +49,8 @@ public class WorkflowElementTask extends AbstractTask
     @Override
     protected void doRun()
     {
-        element.startElementExecution(listener);
+        if( canStart.getAsBoolean() )
+            element.startElementExecution(listener, canStart);
     }
 
     @Override

@@ -36,6 +36,13 @@ public class WebJob
 
     private final Set<ru.biosoft.access.core.DataElementPath> jobResults = Collections.synchronizedSet(new LinkedHashSet<ru.biosoft.access.core.DataElementPath>());
     private JobControl jobControl;
+    private java.util.function.Consumer<JobControl> onJobControlAssigned;
+
+    /** Observe the next JobControl assignment before the provider starts execution. */
+    public void onJobControlAssigned(java.util.function.Consumer<JobControl> observer)
+    {
+        onJobControlAssigned = observer;
+    }
     private final LimitedTextBuffer message = new LimitedTextBuffer(MAX_MESSAGE_ROWS);
     private final String loggerID;
     private TaskInfo task;
@@ -200,6 +207,10 @@ public class WebJob
         if( !valid || job == null || job == this.jobControl )
             return;
         this.jobControl = job;
+        var observer = onJobControlAssigned;
+        onJobControlAssigned = null;
+        if( observer != null )
+            observer.accept(job);
         job.addListener(new JobControlListenerAdapter()
         { // Capture error message
             @Override

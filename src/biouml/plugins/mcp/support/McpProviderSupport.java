@@ -185,7 +185,17 @@ public final class McpProviderSupport
 		if ( !( provider instanceof WebJSONProviderSupport ) )
 			return McpEnvelope.error( McpConstants.CODE_INTERNAL,
 					"provider '" + name + "' is not a WebJSONProviderSupport: " + provider.getClass().getName() );
-		return runProvider( (WebJSONProviderSupport) provider, name, action, params );
+		return runProvider( (WebJSONProviderSupport) provider, name, action, params, false );
+	}
+
+	static McpEnvelope invokeMetered( WebProvider provider, String name, String action, Map<String, Object> params )
+	{
+		McpEnvelope denied = McpAnalysisQuota.check();
+		if ( denied != null )
+			return denied;
+		if ( !(provider instanceof WebJSONProviderSupport jsonProvider) )
+			return invoke( provider, name, action, params );
+		return runProvider( jsonProvider, name, action, params, true );
 	}
 
 	/**
@@ -237,14 +247,21 @@ public final class McpProviderSupport
 		return parseResponse( out );
 	}
 
-	private static McpEnvelope runProvider( WebJSONProviderSupport provider, String name, String action, Map<String, Object> params )
+	private static McpEnvelope runProvider( WebJSONProviderSupport provider, String name, String action, Map<String, Object> params,
+			boolean meter )
 	{
 		Map<String, String> request = buildRequest( action, params );
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		boolean bound = false;
+		ru.biosoft.server.servlets.webservices.WebJob job = null;
 		try
 		{
 			bound = ensureSession();
+			if ( meter && McpAnalysisQuota.client() != null )
+			{
+				job = ru.biosoft.server.servlets.webservices.WebJob.getWebJob( request.get( "jobID" ) );
+				job.onJobControlAssigned( McpAnalysisUsage::track );
+			}
 			// Call the JSONResponse overload directly so we control the output stream.
 			provider.process( new BiosoftWebRequest( request ), new JSONResponse( out ) );
 		}
@@ -260,6 +277,8 @@ public final class McpProviderSupport
 		}
 		finally
 		{
+			if ( job != null )
+				job.onJobControlAssigned( null );
 			if ( bound )
 				SecurityManager.removeThreadFromSessionRecord();
 		}

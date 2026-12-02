@@ -524,3 +524,22 @@ change the diagram in memory only — finish with `diagram.save()`.
   redirect-binding negatives; `McpServletTest` adds the Bearer path + 401 challenges), and the
   hardening (malformed input, path-escape, denied action, truncation, performance).
   `McpReadmeTableTest` keeps this file's tool table in sync with the code.
+
+## Analysis time with BioStore
+
+Set `serverSecret` in the same BioUML security-provider configuration as
+`securityProviderLink` and `securityProviderServer`. Keep the secret in deployment
+configuration. BioStore must have the matching secret for that server name.
+A configured secret requires an HTTPS provider URL. An invalid configuration
+blocks metered launches and logs a startup error. Omitting the secret disables
+metering and logs that decision at startup.
+
+BioStore owns the allowance and optional `paymentUrl`. MCP checks analysis,
+workflow, simulation, script, brain generation and background diagram-action
+launches. It measures elapsed running time in whole seconds. A quota lookup
+failure due to an unavailable service allows execution. Explicit credential
+rejection blocks launches. A depleted quota blocks new jobs and includes the
+purchase URL when BioStore supplies it. Started jobs may finish. Pending usage
+reports retry with backoff in the running process and can be lost on restart. Workflow
+metering follows the workflow job state. If an already running step cannot
+be interrupted, execution that continues after pause or cancellation is not metered.

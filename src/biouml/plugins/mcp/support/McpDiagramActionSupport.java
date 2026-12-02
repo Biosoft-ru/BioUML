@@ -126,6 +126,9 @@ public final class McpDiagramActionSupport
 		String what = "action '" + action.getTitle() + "'";
 		if ( action instanceof BackgroundDynamicAction )
 		{
+			McpEnvelope denied = McpAnalysisQuota.check();
+			if ( denied != null )
+				return denied;
 			JobControl jc;
 			try
 			{
@@ -135,7 +138,11 @@ public final class McpDiagramActionSupport
 			{
 				return McpEnvelope.error( McpConstants.CODE_INTERNAL, what + " failed: " + McpDiagramSupport.describeError( e ) );
 			}
-			McpEnvelope failed = McpDiagramEditSupport.runEdit( diagramPath, diagram, jc, true, what );
+			McpEnvelope failed;
+			try ( McpAnalysisUsage usage = McpAnalysisUsage.track( null ) )
+			{
+				failed = McpDiagramEditSupport.runEdit( diagramPath, diagram, jc, true, what );
+			}
 			if ( failed != null )
 				return failed;
 		}
