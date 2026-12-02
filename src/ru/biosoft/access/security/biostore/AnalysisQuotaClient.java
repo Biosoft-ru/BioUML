@@ -1,11 +1,16 @@
 package ru.biosoft.access.security.biostore;
 
+import java.math.BigDecimal;
+import java.net.URI;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.logging.Logger;
 
 import com.eclipsesource.json.JsonObject;
+import com.eclipsesource.json.JsonValue;
 
 public final class AnalysisQuotaClient
 {
@@ -16,7 +21,21 @@ public final class AnalysisQuotaClient
 
     public enum UsageResult { ACKNOWLEDGED, RETRY, UNAUTHORIZED }
 
-    public record Quota(boolean unlimited, boolean exhausted, long leftSeconds, String paymentUrl) {}
+    public record HourPackage(String id, long hours, String price, String currency, String purchaseUrl) {}
+
+    public record Quota(boolean unlimited, boolean exhausted, long leftSeconds, String paymentUrl, List<HourPackage> packages)
+    {
+        public Quota
+        {
+            packages = List.copyOf(packages);
+        }
+
+        public Quota(boolean unlimited, boolean exhausted, long leftSeconds, String paymentUrl)
+        {
+            this(unlimited, exhausted, leftSeconds, paymentUrl, List.of());
+        }
+    }
+
     private record CachedQuota(Quota quota, long loadedAt) {}
 
     private final BiostoreConnector connector;
@@ -134,6 +153,40 @@ public final class AnalysisQuotaClient
         return quota;
     }
 
+    private static List<HourPackage> readPackages(JsonValue value)
+    {
+        if( value == null || !value.isArray() )
+            return List.of();
+
+        List<HourPackage> packages = new ArrayList<>();
+        for( JsonValue item : value.asArray() )
+        {
+            if( !item.isObject() )
+                continue;
+            JsonObject entry = item.asObject();
+            try
+            {
+                String id = entry.getString("id", "");
+                long hours = entry.getLong("hours", 0);
+                String price = entry.getString("price", "");
+                String currency = entry.getString("currency", "");
+                String purchaseUrl = entry.getString("purchaseUrl", "");
+                if( id.isBlank() || hours <= 0 || !price.matches("[0-9]+(?:[.][0-9]+)?")
+                        || new BigDecimal(price).signum() <= 0 || !currency.matches("[A-Z]{3}") )
+                    continue;
+
+                URI uri = URI.create(purchaseUrl);
+                if( "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null && uri.getUserInfo() == null )
+                    packages.add(new HourPackage(id, hours, price, currency, purchaseUrl));
+            }
+            catch( IllegalArgumentException | UnsupportedOperationException e )
+            {
+                // A malformed offer must not invalidate an otherwise usable quota.
+            }
+        }
+        return packages;
+    }
+
     private Quota fetchQuota(String username)
     {
         JsonObject response;
@@ -160,7 +213,7 @@ public final class AnalysisQuotaClient
             }
             JsonObject value = response.get("quota").asObject();
             return new Quota(value.get("unlimited").asBoolean(), value.get("exhausted").asBoolean(),
-                    value.get("leftSeconds").asLong(), value.getString("paymentUrl", null));
+                    value.get("leftSeconds").asLong(), value.getString("paymentUrl", null), readPackages(value.get("packages")));
         }
         catch( RuntimeException e )
         {

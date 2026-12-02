@@ -54,6 +54,34 @@ public class AnalysisQuotaClientTest extends TestCase
         assertEquals(2, connector.requests.size());
     }
 
+    public void testOptionalPackagesPreserveQuotaAndSkipMalformedOffers()
+    {
+        StubConnector connector = new StubConnector();
+        AnalysisQuotaClient client = new AnalysisQuotaClient(connector, "test-secret");
+        assertTrue(client.getQuota("user").packages().isEmpty());
+
+        connector.response = """
+                {"type":"ok","quota":{"unlimited":false,"exhausted":true,"leftSeconds":0,
+                  "paymentUrl":"https://example.test/buy",
+                  "packages":[null, {"id":"missing-fields"},
+                    {"id":"bad-hours","hours":"10","price":"99.00","currency":"EUR","purchaseUrl":"https://example.test/buy/10"},
+                    {"id":"bad-url","hours":10,"price":"99.00","currency":"EUR","purchaseUrl":"javascript:alert(1)"},
+                    {"id":"hours-10","hours":10,"price":"99.00","currency":"EUR","purchaseUrl":"https://example.test/buy/10"}]}}
+                """;
+        AnalysisQuotaClient.Quota quota = client.getQuota("user");
+        assertTrue(quota.exhausted());
+        assertEquals("https://example.test/buy", quota.paymentUrl());
+        assertEquals(List.of(new AnalysisQuotaClient.HourPackage("hours-10", 10, "99.00", "EUR",
+                "https://example.test/buy/10")), quota.packages());
+
+        connector.response = """
+                {"type":"ok","quota":{"unlimited":false,"exhausted":true,"leftSeconds":0,"packages":{}}}
+                """;
+        quota = client.getQuota("user");
+        assertTrue(quota.exhausted());
+        assertTrue(quota.packages().isEmpty());
+    }
+
     public void testStatusCachesOutageButLaunchCanRecover()
     {
         StubConnector connector = new StubConnector();

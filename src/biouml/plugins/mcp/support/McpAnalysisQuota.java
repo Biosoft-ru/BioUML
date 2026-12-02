@@ -60,6 +60,13 @@ final class McpAnalysisQuota
             data.put("paymentUrl", quota.paymentUrl());
             message += " Buy additional time: " + quota.paymentUrl();
         }
+        if( !quota.packages().isEmpty() )
+        {
+            data.put("packages", quota.packages().stream()
+                    .map(pkg -> Map.of("id", pkg.id(), "hours", pkg.hours(), "price", pkg.price(),
+                            "currency", pkg.currency(), "purchaseUrl", pkg.purchaseUrl()))
+                    .toList());
+        }
         return McpEnvelope.error("analysis_quota_exhausted", message, data);
     }
 }
