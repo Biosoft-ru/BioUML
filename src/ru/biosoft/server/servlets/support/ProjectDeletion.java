@@ -12,6 +12,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Map;
 import java.util.Properties;
+import ru.biosoft.access.FilePool;
 import ru.biosoft.access.ProjectStorage;
 
 /** Records the target outside the project tree so cleanup can be retried after its config is removed. */
@@ -184,6 +185,7 @@ final class ProjectDeletion
     void removeDirectory(Pending state) throws IOException
     {
         verifyDirectory( state );
+        FilePool.closeUnder( directory );
         deleteTree( directory );
     }
 
@@ -192,27 +194,71 @@ final class ProjectDeletion
         if( Files.notExists( directory, LinkOption.NOFOLLOW_LINKS ) )
             return;
 
-        Files.walkFileTree( directory, new SimpleFileVisitor<Path>()
+        try
         {
-            @Override
-            public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) throws IOException
+            Files.walkFileTree( directory, new SimpleFileVisitor<Path>()
             {
-                Files.deleteIfExists( file );
-                return FileVisitResult.CONTINUE;
-            }
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) throws IOException
+                {
+                    Files.deleteIfExists( file );
+                    return FileVisitResult.CONTINUE;
+                }
 
-            @Override
-            public FileVisitResult postVisitDirectory(Path dir, IOException error) throws IOException
-            {
-                if( error != null )
-                    throw error;
-                Files.deleteIfExists( dir );
-                return FileVisitResult.CONTINUE;
-            }
-        } );
+                @Override
+                public FileVisitResult postVisitDirectory(Path dir, IOException error) throws IOException
+                {
+                    if( error != null )
+                        throw error;
+                    Files.deleteIfExists( dir );
+                    return FileVisitResult.CONTINUE;
+                }
+            } );
+        }
+        catch( IOException e )
+        {
+            String held = openHandlesIn( directory );
+            if( held.isEmpty() )
+                throw e;
+            throw new IOException( e.getMessage() + ". Files still open by this JVM: " + held
+                    + " (on NFS such files become undeletable .nfs* entries until the handle is closed)", e );
+        }
 
         if( !Files.notExists( directory, LinkOption.NOFOLLOW_LINKS ) )
             throw new IOException( "Project directory remains after deletion: " + directory );
+    }
+
+    /**
+     * Lists this JVM's open file descriptors pointing into the directory (Linux only, empty elsewhere).
+     * Deleted-but-open files show up with a " (deleted)" suffix.
+     */
+    static String openHandlesIn(Path directory)
+    {
+        Path fdDirectory = Path.of( "/proc/self/fd" );
+        if( !Files.isDirectory( fdDirectory ) )
+            return "";
+        StringBuilder result = new StringBuilder();
+        try( var descriptors = Files.list( fdDirectory ) )
+        {
+            for( Path descriptor : (Iterable<Path>)descriptors::iterator )
+            {
+                try
+                {
+                    Path target = Files.readSymbolicLink( descriptor );
+                    if( target.startsWith( directory ) )
+                    {
+                        if( result.length() > 0 )
+                            result.append( ", " );
+                        result.append( "fd " ).append( descriptor.getFileName() ).append( " -> " ).append( target );
+                    }
+                }
+                catch( IOException ignored )
+                {} // descriptor was closed concurrently or is not readable
+            }
+        }
+        catch( IOException ignored )
+        {}
+        return result.toString();
     }
 
     void complete() throws IOException

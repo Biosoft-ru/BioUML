@@ -314,6 +314,17 @@ public class ProjectDeletionLifecycleTest extends AbstractBioUMLTest
         }
     }
 
+    public void testOpenHandlesDiagnosticReportsThisJvmsDescriptors() throws Exception
+    {
+        Path probe = project.resolve( "sequence.fasta" );
+        try( var stream = Files.newInputStream( probe ) )
+        {
+            String handles = ProjectDeletion.openHandlesIn( projects );
+            assertTrue( handles, handles.contains( "sequence.fasta" ) );
+        }
+        assertFalse( ProjectDeletion.openHandlesIn( projects ).contains( "sequence.fasta" ) );
+    }
+
     public void testLinkedDataIsRejectedBeforeAnyChanges() throws Exception
     {
         Path external = Files.createDirectory( testRoot.resolve( "external-data" ) );
