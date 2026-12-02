@@ -9,17 +9,21 @@
     multi: false,
     visible: "function(completePath)
     {
-		var path = getElementPath(completePath);
-		var name = getElementName(completePath);
-		if(!path || !name) return -1;
-        var dc = getDataCollection(path);
-        var type = dc.getChildClass(name);
-        if (instanceOf(type,'ru.biosoft.table.TableDataCollection') 
-        	|| instanceOf(type,'ru.biosoft.bsa.Track')
-        	|| instanceOf(type,'ru.biosoft.access.file.FileDataElement')
-        	)
+        if(( perspective && perspective.name && 'Platform' === perspective.name ) 
+        || ( typeof isGEPerspective === 'function' && isGEPerspective(perspective) ))
         {
-            return true;
+    		var path = getElementPath(completePath);
+    		var name = getElementName(completePath);
+    		if(!path || !name) return -1;
+            var dc = getDataCollection(path);
+            var type = dc.getChildClass(name);
+            if (instanceOf(type,'ru.biosoft.table.TableDataCollection') 
+            	|| instanceOf(type,'ru.biosoft.bsa.Track')
+            	|| instanceOf(type,'ru.biosoft.access.file.FileDataElement')
+            	)
+            {
+                return true;
+            }
         }
         return -1;
     }",
