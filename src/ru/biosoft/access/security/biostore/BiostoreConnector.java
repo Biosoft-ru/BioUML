@@ -8,12 +8,16 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.security.GeneralSecurityException;
+import java.security.cert.CertPathValidatorException;
+import java.security.cert.PKIXReason;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.StringJoiner;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.annotation.Nonnull;
 import javax.net.ssl.SSLContext;
@@ -23,6 +27,7 @@ import one.util.streamex.StreamEx;
 import com.developmentontheedge.application.ApplicationUtils;
 import com.eclipsesource.json.Json;
 import com.eclipsesource.json.JsonObject;
+import com.eclipsesource.json.JsonValue;
 
 import ru.biosoft.access.exception.BiosoftNetworkException;
 import ru.biosoft.util.NetworkConfigurator;
@@ -74,6 +79,7 @@ public class BiostoreConnector
 
     JsonObject askServerWithSecret(String action, Map<String, String> parameters)
     {
+        AtomicInteger receivedStatus = new AtomicInteger(-1);
         try
         {
             URI uri = URI.create(serverLink);
@@ -82,7 +88,10 @@ public class BiostoreConnector
             HttpRequest request = HttpRequest.newBuilder(uri).timeout(SERVER_REQUEST_TIMEOUT)
                     .header("Content-Type", "application/x-www-form-urlencoded")
                     .POST(HttpRequest.BodyPublishers.ofString(form(action, parameters))).build();
-            var pending = serverClient().sendAsync(request, HttpResponse.BodyHandlers.ofString());
+            var pending = serverClient().sendAsync(request, headers -> {
+                receivedStatus.set(headers.statusCode());
+                return HttpResponse.BodyHandlers.ofString().apply(headers);
+            });
             HttpResponse<String> response;
             try
             {
@@ -93,21 +102,83 @@ public class BiostoreConnector
                 if( !pending.isDone() )
                     pending.cancel(true);
             }
-            if( response.statusCode() == HttpURLConnection.HTTP_UNAUTHORIZED
-                    || response.statusCode() == HttpURLConnection.HTTP_FORBIDDEN )
+            int status = response.statusCode();
+            if( status == HttpURLConnection.HTTP_UNAUTHORIZED || status == HttpURLConnection.HTTP_FORBIDDEN )
+            {
+                log.log(Level.WARNING, "BioStore server request {0} rejected (HTTP {1})",
+                        new Object[] {action, Integer.toString(status)});
                 return new JsonObject().add("type", RemoteSecurityProvider.TYPE_NEED_LOGIN);
-            if( response.statusCode() != HttpURLConnection.HTTP_OK )
+            }
+            if( status != HttpURLConnection.HTTP_OK )
                 throw new IllegalStateException("Unexpected BioStore HTTP status");
-            return Json.parse(response.body()).asObject();
+
+            JsonObject result = Json.parse(response.body()).asObject();
+            String rejection = responseRejection(result);
+            if( rejection != null )
+                log.log(Level.WARNING, "BioStore server request {0} rejected (HTTP {1}): {2}",
+                        new Object[] {action, Integer.toString(status), rejection});
+            return result;
         }
         catch( Exception e )
         {
             if( e instanceof InterruptedException )
                 Thread.currentThread().interrupt();
-            log.log(Level.WARNING, "BioStore server request {0} failed ({1})",
-                    new Object[] {action, e.getClass().getSimpleName()});
+            int status = receivedStatus.get();
+            log.log(Level.WARNING, "BioStore server request {0} failed ({1}): {2}",
+                    new Object[] {action, status < 0 ? "no HTTP response" : "HTTP " + status, failureSummary(e)});
             throw new BiosoftNetworkException(new IllegalStateException("BioStore request failed"), serverLink);
         }
+    }
+
+    static String failureSummary(Throwable failure)
+    {
+        StringJoiner causes = new StringJoiner(" -> ");
+        // Exception messages can contain URLs or data from the request or response.
+        for( int depth = 0; failure != null && depth < 8; depth++, failure = failure.getCause() )
+        {
+            String name = failure.getClass().getSimpleName();
+            if( failure instanceof CertPathValidatorException certificateFailure )
+            {
+                var reason = certificateFailure.getReason();
+                if( reason instanceof CertPathValidatorException.BasicReason || reason instanceof PKIXReason )
+                    name += " (" + ((Enum<?>)reason).name() + ")";
+            }
+            causes.add(name);
+        }
+        return causes.toString();
+    }
+
+    static String responseRejection(JsonObject response)
+    {
+        String type = responseString(response, "type");
+        if( "ok".equals(type) )
+            return null;
+
+        // Only include reviewed, fixed messages. Free-form responses may echo submitted credentials.
+        String message = responseString(response, "message");
+        return switch( message )
+        {
+            case "Invalid or missing serverSecret",
+                    "User is not logged in and no valid serverSecret was provided",
+                    "User not logged in",
+                    "Parameter username must be specified",
+                    "Session may only read its own user's quota",
+                    "Parameters seq and seconds must be integers",
+                    "seq must start at 1",
+                    "seconds must be between 0 and 86400" -> message;
+            default -> switch( type )
+            {
+                case "unauthorized" -> "API authorization failed (type=unauthorized)";
+                case "error" -> "API returned type=error";
+                default -> "API returned a missing or unexpected response type";
+            };
+        };
+    }
+
+    private static String responseString(JsonObject response, String name)
+    {
+        JsonValue value = response.get(name);
+        return value != null && value.isString() ? value.asString() : "";
     }
 
     private String form(String action, Map<String, String> parameters)
