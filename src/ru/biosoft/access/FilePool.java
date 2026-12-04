@@ -3,6 +3,7 @@ package ru.biosoft.access;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.nio.file.Path;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -20,10 +21,21 @@ public class FilePool
     {
         instance.doRelease( path, file );
     }
-    
+
     public static void close(String path) throws IOException
     {
         instance.doClose( path );
+    }
+
+    /**
+     * Closes and evicts all pooled handles for files under the given directory.
+     * Must be called before recursive deletion of the directory: an idle cached handle
+     * survives the collection close and on NFS turns every deleted file into an
+     * undeletable .nfs* file, failing the whole deletion with "Device or resource busy".
+     */
+    public static void closeUnder(Path directory) throws IOException
+    {
+        instance.doCloseUnder( directory );
     }
 
     private int cacheSize;
@@ -83,6 +95,36 @@ public class FilePool
         RandomAccessFile file = cache.remove( path );
         if(file != null)
             file.close();
+    }
+
+    void doCloseUnder(Path directory) throws IOException
+    {
+        Path root = directory.toAbsolutePath().normalize();
+        IOException failure = null;
+        synchronized( cache )
+        {
+            var iterator = cache.entrySet().iterator();
+            while( iterator.hasNext() )
+            {
+                var entry = iterator.next();
+                if( !Path.of( entry.getKey() ).toAbsolutePath().normalize().startsWith( root ) )
+                    continue;
+                iterator.remove();
+                try
+                {
+                    entry.getValue().close();
+                }
+                catch( IOException e )
+                {
+                    if( failure == null )
+                        failure = e;
+                    else
+                        failure.addSuppressed( e );
+                }
+            }
+        }
+        if( failure != null )
+            throw failure;
     }
     
     @SuppressWarnings ( "serial" )

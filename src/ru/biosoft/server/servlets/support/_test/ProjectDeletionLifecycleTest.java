@@ -284,6 +284,47 @@ public class ProjectDeletionLifecycleTest extends AbstractBioUMLTest
         }
     }
 
+    public void testDumpCredentialsFallBackToSecurityProperties() throws Exception
+    {
+        var propertiesField = GlobalDatabaseManager.class.getDeclaredField( "properties" );
+        propertiesField.setAccessible( true );
+        Object previous = propertiesField.get( null );
+        try
+        {
+            GlobalDatabaseManager.initDatabaseManager( new Properties() );
+            assertEquals( "root", ProjectBackup.backupUser() );
+            assertEquals( "root", ProjectBackup.backupPassword() );
+
+            Properties properties = new Properties();
+            properties.setProperty( SqlDataCollection.JDBC_URL_PROPERTY, "jdbc:mysql://db_host:3306/bioumlsupport2" );
+            properties.setProperty( SqlDataCollection.JDBC_USER_PROPERTY, "app_user" );
+            properties.setProperty( SqlDataCollection.JDBC_PASSWORD_PROPERTY, "app_password" );
+            GlobalDatabaseManager.initDatabaseManager( properties );
+            assertEquals( "app_user", ProjectBackup.backupUser() );
+            assertEquals( "app_password", ProjectBackup.backupPassword() );
+
+            globals.addValue( "BackupUser", "dump_user" );
+            globals.addValue( "BackupPassword", "dump_password" );
+            assertEquals( "dump_user", ProjectBackup.backupUser() );
+            assertEquals( "dump_password", ProjectBackup.backupPassword() );
+        }
+        finally
+        {
+            propertiesField.set( null, previous );
+        }
+    }
+
+    public void testOpenHandlesDiagnosticReportsThisJvmsDescriptors() throws Exception
+    {
+        Path probe = project.resolve( "sequence.fasta" );
+        try( var stream = Files.newInputStream( probe ) )
+        {
+            String handles = ProjectDeletion.openHandlesIn( projects );
+            assertTrue( handles, handles.contains( "sequence.fasta" ) );
+        }
+        assertFalse( ProjectDeletion.openHandlesIn( projects ).contains( "sequence.fasta" ) );
+    }
+
     public void testLinkedDataIsRejectedBeforeAnyChanges() throws Exception
     {
         Path external = Files.createDirectory( testRoot.resolve( "external-data" ) );

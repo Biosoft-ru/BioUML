@@ -186,16 +186,41 @@ final class ProjectBackup
         }
     }
 
+    /**
+     * Explicit BackupUser/BackupPassword preferences win; otherwise reuse the credentials
+     * the server itself connects to the database with (security.properties), falling back
+     * to "root" only when neither is available.
+     */
+    static String backupCredential(String preference, String databaseCredential)
+    {
+        String configured = Application.getGlobalValue( preference, null );
+        if( configured != null && !configured.isBlank() )
+            return configured;
+        if( databaseCredential != null )
+            return databaseCredential;
+        return "root";
+    }
+
+    static String backupUser()
+    {
+        return backupCredential( "BackupUser", GlobalDatabaseManager.getCurrentDBUser() );
+    }
+
+    static String backupPassword()
+    {
+        return backupCredential( "BackupPassword", GlobalDatabaseManager.getCurrentDBPassword() );
+    }
+
     static void dumpDatabase(String database, Path output) throws Exception
     {
         List<String> arguments = new ArrayList<>();
         arguments.add( "mysqldump" );
         arguments.addAll( dumpConnectionOptions( GlobalDatabaseManager.getCurrentDBUrl() ) );
-        arguments.add( "-u" + Application.getGlobalValue( "BackupUser", "root" ) );
+        arguments.add( "-u" + backupUser() );
         arguments.add( "--" );
         arguments.add( database );
         ProcessBuilder command = new ProcessBuilder( arguments );
-        String password = Application.getGlobalValue( "BackupPassword", "root" );
+        String password = backupPassword();
         command.environment().put( "MYSQL_PWD", password );
 
         Path stderr = Files.createTempFile( output.getParent(), ".mysqldump-", ".stderr" );
