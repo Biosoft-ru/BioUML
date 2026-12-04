@@ -87,3 +87,24 @@ BioUML is an OSGi-based platform for biological modeling, simulation, and pathwa
 
 ### Data directories
 The launcher (and `run.sh`) wires these as repository roots: `./data`, `./data_resources`, `./users`, `./history`, `./analyses`. MySQL connection settings for the support database default to those in `docker-compose.yaml` (`bioumlsupport2` / `bioumlsupport2`).
+
+## Shared memory policy
+
+This project shares persistent memory with Codex CLI.
+
+The existing Claude Code auto memory directory is the
+canonical shared memory store.
+
+Codex accesses it through `.claude-memory/`.
+
+When updating auto memory:
+- Preserve knowledge written by either agent.
+- Save durable decisions, constraints, and user corrections.
+- Keep MEMORY.md as a concise index.
+- Avoid duplicate or speculative entries.
+- Re-read files before editing to reduce concurrent conflicts.
+- Never save secrets or credentials.
+- Never commit shared memory into Git.
+
+Before completing a substantial task, consider whether
+new durable knowledge should be recorded.
