@@ -428,7 +428,7 @@ public final class McpWorkflowSupport
 			jobControl.functionTerminatedByError( e );
 			return McpEnvelope.error( McpConstants.CODE_INVALID_PARAMS, "workflow cannot be started: " + message( e ) );
 		}
-		McpAnalysisUsage.trackTask( task );
+		engine.setWorkflowQuota( McpAnalysisUsage.trackTask( task ).enableWorkflowQuota( task ) );
 		new SessionThread( "mcp-workflow-" + task.getName() )
 		{
 			@Override

@@ -22,6 +22,17 @@ public class AnalysisJobControl extends StackProgressJobControl
     protected static final Logger log = Logger.getLogger( AnalysisJobControl.class.getName() );
 
     protected AnalysisMethodSupport<?> method;
+    private volatile WorkflowQuota workflowQuota;
+
+    public void setWorkflowQuota(WorkflowQuota quota)
+    {
+        workflowQuota = quota;
+    }
+
+    public WorkflowQuota getWorkflowQuota()
+    {
+        return workflowQuota;
+    }
 
     public AnalysisJobControl(AnalysisMethodSupport<?> method)
     {

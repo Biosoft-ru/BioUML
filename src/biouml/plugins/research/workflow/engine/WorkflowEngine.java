@@ -43,6 +43,7 @@ import biouml.standard.simulation.ScriptDataGenerator;
 import biouml.standard.type.Base;
 import biouml.standard.type.Type;
 import ru.biosoft.access.core.DataCollection;
+import ru.biosoft.access.security.SessionThread;
 import ru.biosoft.access.core.DataCollectionConfigConstants;
 import ru.biosoft.access.core.DataElementPath;
 import ru.biosoft.access.core.DataElementPathSet;
@@ -51,6 +52,7 @@ import ru.biosoft.access.script.ScriptTypeRegistry;
 import ru.biosoft.access.task.TaskPool;
 import ru.biosoft.analysiscore.AnalysisDPSUtils;
 import ru.biosoft.analysiscore.AnalysisMethod;
+import ru.biosoft.analysiscore.WorkflowQuota;
 import ru.biosoft.analysiscore.AnalysisParameters;
 import ru.biosoft.analysiscore.AnalysisParametersExceptionEvent;
 import ru.biosoft.exception.ExceptionRegistry;
@@ -83,6 +85,14 @@ public class WorkflowEngine implements JobControlListener
     protected Diagram workflow;
     protected ExecutionMap executionMap;
     protected volatile boolean terminated;
+    private WorkflowQuota workflowQuota;
+    private Thread quotaWaiter;
+
+    public void setWorkflowQuota(WorkflowQuota quota)
+    {
+        this.workflowQuota = quota;
+    }
+
     private final Object stepStartLock = new Object();
     private long executionGeneration;
     protected Set<ru.biosoft.access.core.DataElementPath> autoOpenPaths = new HashSet<>();
@@ -143,6 +153,12 @@ public class WorkflowEngine implements JobControlListener
             autoOpenPaths.clear();
             temporaryPaths.clear();
             executionMap = buildExecutionMap();
+            // Older analysis plugins can create a workflow without a job-control adapter.
+            WorkflowQuota analysisQuota = WorkflowQuota.take();
+            if( workflowQuota == null && jobControl instanceof WorkflowQuotaSource quotaSource )
+                workflowQuota = quotaSource.getWorkflowQuota();
+            if( workflowQuota == null )
+                workflowQuota = analysisQuota;
         }
         catch( Exception e )
         {
@@ -288,6 +304,11 @@ public class WorkflowEngine implements JobControlListener
         synchronized( stepStartLock )
         {
             terminated = true;
+            if( quotaWaiter != null )
+            {
+                quotaWaiter.interrupt();
+                quotaWaiter = null;
+            }
             executionGeneration++;
         }
         if(executionMap != null)
@@ -622,13 +643,28 @@ public class WorkflowEngine implements JobControlListener
         long generation;
         synchronized( stepStartLock )
         {
-            if( terminated || paused )
+            if( terminated || paused || quotaWaiter != null || ( workflowQuota != null && !workflowQuota.allowsSteps() ) )
                 return false;
             element.setStarted(true);
             generation = executionGeneration;
         }
-        submitElementTask(new WorkflowElementTask(workflow.getName(), element, listener, () -> allowStepStart(generation)));
+        submitElementTask(new WorkflowElementTask(workflow.getName(), element, listener,
+                () -> admitStep(element, generation), () -> allowStepStart(generation)));
         return true;
+    }
+
+    private boolean admitStep(WorkflowElement element, long generation)
+    {
+        synchronized( stepStartLock )
+        {
+            if( !allowStepStart(generation) )
+                return false;
+            if( workflowQuota == null || workflowQuota.allowsSteps() )
+                return true;
+            element.setStarted(false);
+        }
+        runAvailableAnalysis();
+        return false;
     }
 
     protected void submitElementTask(WorkflowElementTask task)
@@ -677,7 +713,10 @@ public class WorkflowEngine implements JobControlListener
             while( !terminated && ( analysis = executionMap.getAvailableElement() ) != null )
             {
                 if( !scheduleElementExecution(analysis, this) )
+                {
+                    waitForWorkflowQuota();
                     break;
+                }
             }
             //fire diagram state changed
             for( WorkflowEngineListener listener : listeners )
@@ -685,6 +724,48 @@ public class WorkflowEngine implements JobControlListener
                 listener.stateChanged();
             }
         }
+    }
+
+    private void waitForWorkflowQuota()
+    {
+        synchronized( stepStartLock )
+        {
+            if( terminated || paused || workflowQuota == null || quotaWaiter != null )
+                return;
+            for( WorkflowElement element : executionMap )
+            {
+                if( element.isStarted() && !element.isComplete() )
+                    return;
+            }
+
+            // The thread retains the session of the workflow, including repository permissions.
+            quotaWaiter = new SessionThread(this::resumeWhenQuotaAvailable, "workflow-quota-" + workflow.getName());
+            workflowQuota.setWaiting(true);
+            quotaWaiter.setDaemon(true);
+            quotaWaiter.start();
+        }
+    }
+
+    private void resumeWhenQuotaAvailable()
+    {
+        try
+        {
+            if( !workflowQuota.awaitSteps() )
+                return;
+        }
+        catch( InterruptedException e )
+        {
+            Thread.currentThread().interrupt();
+            return;
+        }
+        synchronized( stepStartLock )
+        {
+            if( terminated || quotaWaiter != Thread.currentThread() )
+                return;
+            quotaWaiter = null;
+            workflowQuota.setWaiting(false);
+        }
+        runAvailableAnalysis();
     }
 
     protected void saveWorkflowProperties()

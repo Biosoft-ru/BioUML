@@ -954,6 +954,7 @@ public final class McpAnalysisSupport
 		Map<String, Object> resp;
 		String log;
 		boolean metered;
+		McpAnalysisUsage.QuotaGate workflowQuota;
 		try
 		{
 			// another user's task: the provider answers with nothing, and its log must not be read either
@@ -965,6 +966,7 @@ public final class McpAnalysisSupport
 				return McpEnvelope.error( McpConstants.CODE_NOT_FOUND, "no task named: " + taskId );
 			log = owned.getLogInfo();
 			metered = Boolean.TRUE.equals( owned.getTransient( McpAnalysisUsage.METERED ) );
+			workflowQuota = (McpAnalysisUsage.QuotaGate)owned.getTransient( McpAnalysisUsage.WORKFLOW_QUOTA );
 			resp = McpProviderSupport.withUserSession( McpConstants.TASK_USER,
 					() -> McpProviderSupport.responseMap( (WebJSONProviderSupport) provider, "tasks", "status", params ) );
 		}
@@ -992,7 +994,16 @@ public final class McpAnalysisSupport
 		m.putAll( summarizeLog( log ) );
 		if ( metered && known && ( (Number) status ).intValue() == JobControl.RUNNING )
 		{
-			McpEnvelope quota = McpAnalysisQuota.exhausted( true );
+			boolean waiting = workflowQuota != null && workflowQuota.isWaiting();
+			if ( waiting )
+			{
+				m.put( "status", JobControl.PAUSED );
+				m.put( "state", statusOf( JobControl.PAUSED ) );
+				m.put( "textStatus", "Waiting for analysis time" );
+				m.put( "pauseReason", "analysis_quota" );
+			}
+			McpEnvelope quota = waiting ? McpAnalysisQuota.exhausted( workflowQuota.exhaustedQuota() )
+					: McpAnalysisQuota.exhausted( true );
 			if ( quota != null )
 				m.put( "analysisQuota", quota.toMap() );
 		}
@@ -1289,6 +1300,7 @@ public final class McpAnalysisSupport
 		if ( task == null )
 			throw new IllegalStateException( "could not create analysis task" );
 		McpAnalysisUsage usage = McpAnalysisUsage.trackTask( task );
+		usage.enableWorkflowQuota( task );
 		try
 		{
 			manager.runTask( task );
