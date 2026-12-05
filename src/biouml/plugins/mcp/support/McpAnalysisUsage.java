@@ -6,6 +6,8 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import ru.biosoft.access.security.biostore.AnalysisQuotaClient;
 import ru.biosoft.analysiscore.AnalysisTask;
@@ -18,6 +20,8 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
 {
     static final String METERED = "mcpAnalysisUsageMetered";
     static final String WORKFLOW_QUOTA = "mcpWorkflowQuota";
+
+    private static final Logger LOG = Logger.getLogger(McpAnalysisUsage.class.getName());
 
     private static final ScheduledThreadPoolExecutor REPORTER = new ScheduledThreadPoolExecutor(2, runnable -> {
         Thread thread = new Thread(runnable, "mcp-analysis-usage");
@@ -165,11 +169,25 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
         }
     }
 
-    private void tick()
+    void tick()
     {
-        report();
-        if( workflowQuota != null )
-            workflowQuota.refresh();
+        try
+        {
+            report();
+        }
+        catch( RuntimeException e )
+        {
+            LOG.log(Level.WARNING, "Analysis usage reporting failed: {0}", e.getClass().getSimpleName());
+        }
+        try
+        {
+            if( workflowQuota != null )
+                workflowQuota.refresh();
+        }
+        catch( RuntimeException e )
+        {
+            LOG.log(Level.WARNING, "Workflow quota refresh failed: {0}", e.getClass().getSimpleName());
+        }
     }
 
     McpAnalysisUsage(UsageReporter reporter, String user, JobControl job)
@@ -246,6 +264,8 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
             if( closed || reporter == null )
                 return;
             closed = true;
+            if( workflowQuota != null )
+                workflowQuota.waiting = false;
             notifyAll();
             pause();
             attached = job;

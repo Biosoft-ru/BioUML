@@ -94,6 +94,26 @@ public class McpAnalysisUsageRetryTest extends TestCase
         }
     }
 
+    public void testQuotaRefreshRetriesAfterUncheckedFailure()
+    {
+        var clock = new AtomicLong();
+        var attempts = new AtomicInteger();
+        try( var usage = new McpAnalysisUsage((user, taskId, sequence, seconds, last) -> UsageResult.ACKNOWLEDGED,
+                "test-user", null, clock::get) )
+        {
+            var gate = usage.createWorkflowQuota(() -> {
+                if( attempts.getAndIncrement() == 0 )
+                    throw new IllegalStateException();
+                return new Quota(false, true, 0, null);
+            });
+            assertTrue(gate.allowsSteps());
+            usage.tick();
+            assertTrue(gate.allowsSteps());
+            usage.tick();
+            assertFalse(gate.allowsSteps());
+        }
+    }
+
     private static void advance(AtomicLong clock, long seconds)
     {
         clock.addAndGet(TimeUnit.SECONDS.toNanos(seconds));

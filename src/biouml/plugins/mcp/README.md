@@ -546,7 +546,11 @@ exhaustion stops admission of new workflow steps. Queued steps wait for quota, a
 already running steps, including nested workflows, finish normally. After they finish, MCP task status reports
 `paused` with `pauseReason: analysis_quota` and the purchase links, and the meter
 stops counting time. BioStore is checked about once per minute. A confirmed positive
-balance resumes the same workflow with its completed steps intact. A temporary
+balance resumes the same workflow with its completed steps intact. This check uses
+the usage-reporting pool and adds up to one quota lookup per active workflow per
+reporting interval. Use `pauseReason` from task status to identify a quota pause.
+Task list reflects the underlying job control, which stays running during this
+scheduler pause. A temporary
 BioStore failure cannot release a workflow already waiting for quota. Because usage
 is reported periodically and admitted steps finish, usage can exceed the balance.
 Waiting workflow state is kept in memory and does not survive a server restart.

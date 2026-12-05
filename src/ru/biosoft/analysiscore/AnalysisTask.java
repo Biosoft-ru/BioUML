@@ -23,6 +23,7 @@ public class AnalysisTask extends JobControlTask
     public void setWorkflowQuota(WorkflowQuota quota)
     {
         workflowQuota = quota;
+        analysis.getJobControl().setWorkflowQuota(quota);
     }
 
     public AnalysisTask(AnalysisMethod analysis)

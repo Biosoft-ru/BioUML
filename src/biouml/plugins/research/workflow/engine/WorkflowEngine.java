@@ -31,6 +31,7 @@ import biouml.model.Node;
 import biouml.plugins.research.MessageBundle;
 import biouml.plugins.research.research.ResearchDiagramType;
 import biouml.plugins.research.research.ResearchSemanticController;
+import biouml.plugins.research.workflow.RunWorkflowAnalysis;
 import biouml.plugins.research.workflow.WorkflowDiagramViewOptions;
 import biouml.plugins.research.workflow.WorkflowSemanticController;
 import biouml.plugins.research.workflow.items.WorkflowCycleVariable;
@@ -153,8 +154,12 @@ public class WorkflowEngine implements JobControlListener
             autoOpenPaths.clear();
             temporaryPaths.clear();
             executionMap = buildExecutionMap();
+            // Older analysis plugins can create a workflow without a job-control adapter.
+            WorkflowQuota analysisQuota = WorkflowQuota.take();
+            if( workflowQuota == null && jobControl instanceof RunWorkflowAnalysis.WorkflowEngineAdapter adapter )
+                workflowQuota = adapter.getWorkflowQuota();
             if( workflowQuota == null )
-                workflowQuota = WorkflowQuota.take();
+                workflowQuota = analysisQuota;
         }
         catch( Exception e )
         {
@@ -287,8 +292,6 @@ public class WorkflowEngine implements JobControlListener
     {
         synchronized( stepStartLock )
         {
-            if( workflowQuota == null )
-                workflowQuota = WorkflowQuota.take();
             terminated = false;
             paused = false;
         }

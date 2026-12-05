@@ -18,6 +18,7 @@ import ru.biosoft.analysiscore.AbstractAnalysisParameters;
 import ru.biosoft.analysiscore.AnalysisJobControl;
 import ru.biosoft.analysiscore.AnalysisMethod;
 import ru.biosoft.analysiscore.AnalysisMethodSupport;
+import ru.biosoft.analysiscore.WorkflowQuota;
 import ru.biosoft.exception.ExceptionRegistry;
 import ru.biosoft.exception.LoggedException;
 import ru.biosoft.jobcontrol.FunctionJobControl;
@@ -63,11 +64,16 @@ public class RunWorkflowAnalysis extends AnalysisMethodSupport<RunWorkflowAnalys
 
     public static class WorkflowEngineAdapter extends FunctionJobControl
     {
-        private AnalysisJobControl primary;
+        private final AnalysisJobControl primary;
         public WorkflowEngineAdapter(AnalysisJobControl primaryJobControl)
         {
             super( null );
             this.primary = primaryJobControl;
+        }
+
+        public WorkflowQuota getWorkflowQuota()
+        {
+            return primary.getWorkflowQuota();
         }
 
         @Override
