@@ -1,5 +1,7 @@
 package biouml.plugins.research.workflow.engine;
 
+import java.util.function.BooleanSupplier;
+
 import ru.biosoft.jobcontrol.JobControl;
 import ru.biosoft.jobcontrol.JobControlEvent;
 import ru.biosoft.jobcontrol.JobControlListener;
@@ -14,22 +16,32 @@ import ru.biosoft.access.task.AbstractTask;
  */
 public class WorkflowElementTask extends AbstractTask
 {
-    private WorkflowElement element;
-    private JobControlListener listener;
-    private final java.util.function.BooleanSupplier canStart;
+    private final WorkflowElement element;
+    private final JobControlListener listener;
+    private final BooleanSupplier admit;
+    private final BooleanSupplier canStart;
 
     public WorkflowElementTask(String name, WorkflowElement element, JobControlListener listener)
     {
-        this(name, element, listener, () -> true);
+        this(name, element, listener, () -> true, () -> true);
     }
 
     WorkflowElementTask(String name, WorkflowElement element, JobControlListener listener,
-            java.util.function.BooleanSupplier canStart)
+            BooleanSupplier admit, BooleanSupplier canStart)
     {
         super("Workflow: "+name+" (user: "+SecurityManager.getSessionUser()+")");
         this.element = element;
         this.listener = listener;
+        this.admit = admit;
         this.canStart = canStart;
+    }
+
+    @Override
+    protected void doRun()
+    {
+        if( !admit.getAsBoolean() || !canStart.getAsBoolean() )
+            return;
+
         if(element.getJobControl() != null)
         {
             element.getJobControl().addListener(new JobControlListenerAdapter()
@@ -44,13 +56,7 @@ public class WorkflowElementTask extends AbstractTask
                 }
             });
         }
-    }
-    
-    @Override
-    protected void doRun()
-    {
-        if( canStart.getAsBoolean() )
-            element.startElementExecution(listener, canStart);
+        element.startElementExecution(listener, canStart);
     }
 
     @Override
