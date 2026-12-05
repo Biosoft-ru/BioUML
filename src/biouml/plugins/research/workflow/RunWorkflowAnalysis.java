@@ -10,6 +10,7 @@ import com.developmentontheedge.beans.annot.PropertyName;
 
 import biouml.model.Diagram;
 import biouml.plugins.research.workflow.engine.WorkflowEngine;
+import biouml.plugins.research.workflow.engine.WorkflowQuotaSource;
 import biouml.plugins.research.workflow.items.WorkflowItemFactory;
 import one.util.streamex.StreamEx;
 import ru.biosoft.access.core.DataCollection;
@@ -62,7 +63,7 @@ public class RunWorkflowAnalysis extends AnalysisMethodSupport<RunWorkflowAnalys
         return workflowEngine;
     }
 
-    public static class WorkflowEngineAdapter extends FunctionJobControl
+    public static class WorkflowEngineAdapter extends FunctionJobControl implements WorkflowQuotaSource
     {
         private final AnalysisJobControl primary;
         public WorkflowEngineAdapter(AnalysisJobControl primaryJobControl)
@@ -71,6 +72,7 @@ public class RunWorkflowAnalysis extends AnalysisMethodSupport<RunWorkflowAnalys
             this.primary = primaryJobControl;
         }
 
+        @Override
         public WorkflowQuota getWorkflowQuota()
         {
             return primary.getWorkflowQuota();
