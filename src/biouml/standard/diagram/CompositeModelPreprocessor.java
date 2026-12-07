@@ -432,7 +432,6 @@ public class CompositeModelPreprocessor extends Preprocessor
             result = name + "_" + i++;
         return result;
     }
-    
 
     /**
      * Reading of all variable roles in the composite diagram and all simple (not-composite) diagrams in it<br>
@@ -1439,7 +1438,10 @@ public class CompositeModelPreprocessor extends Preprocessor
                     Reaction newReaction = reaction.clone(null, reaction.getName());
                     newReaction.setSpecieReferences(components.toArray(new SpecieReference[components.size()]));
                     biouml.model.Node newNode = null;
-                    String reactionName = generateUniqueVariableName(node.getName(), subDiagram);
+                    
+                    String oldRate = "$$rate_"+reaction.getName();
+                    String newRate = this.getUniqueVariableName( subDiagram, oldRate );
+                    String reactionName = newRate.substring( 7 );  //generateUniqueVariableName(node.getName(), subDiagram);
 
                     SemanticController controller = diagram.getType().getSemanticController();
                     DiagramElementGroup reactionElements;
@@ -1471,10 +1473,7 @@ public class CompositeModelPreprocessor extends Preprocessor
                     {
                         if( ! ( edge.getKernel() instanceof SpecieReference ) || ! ( edge.getRole() instanceof Equation ) )
                             continue;
-                        Equation edgeEq = edge.getRole(Equation.class);
-                        edgeEq.getFormula();
-                        //                        edgeEq.setFormula( sp.isProduct() ? reactionRate : "-" + reactionRate );
-
+                        edge.getRole(Equation.class);
                         biouml.model.Node input = edge.getInput();
                         biouml.model.Node output = edge.getOutput();
 
@@ -1845,11 +1844,11 @@ public class CompositeModelPreprocessor extends Preprocessor
             return subDiagram.getName().replace(" ", "_") + "__" + baseId;
         }
 
-        if( oldName.startsWith("$$") )
-            return oldName;
-
         String newName = oldName.replace("\"", "");
-        if( oldName.startsWith("$") )
+        
+        if( oldName.startsWith("$$") )
+            newName = newName.substring(2);
+        else if( oldName.startsWith("$") )
             newName = newName.substring(1);
 
         String newBaseID = newName.substring(newName.lastIndexOf(".") + 1);
@@ -1874,7 +1873,9 @@ public class CompositeModelPreprocessor extends Preprocessor
                 if( !VariableRole.IDENTIFIER.matcher(newName).matches() )
                     newName = "\"" + newName + "\"";
 
-                if( oldName.startsWith("$") )
+                if( oldName.startsWith("$$") )
+                    newName = VariableRole.PREFIX + VariableRole.PREFIX + newName;
+                else if( oldName.startsWith("$") )
                     newName = VariableRole.PREFIX + newName;
 
                 return newName;
