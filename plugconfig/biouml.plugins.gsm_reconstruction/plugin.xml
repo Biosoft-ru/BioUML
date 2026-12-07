@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plugin>
+  <extension id="GSM reconstruction perspective" point="biouml.workbench.perspective">
+    <perspective name="GSM reconstruction" priority="50" intro="intro-gsm-reconstruction">
+      <repository>
+        <tab title="Data" path="data"/>
+        <tab title="Analyses" path="analyses"/>
+        <tab title="Databases" path="databases"/>
+      </repository>
+    </perspective>
+  </extension>
+</plugin>
