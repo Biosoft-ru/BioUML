@@ -1,0 +1,129 @@
+<style>
+  #gsm-reconstruction-intro {
+    max-width: 1160px;
+    margin: 18px auto;
+    padding: 0 18px 24px;
+    font-family: Arial, sans-serif;
+    color: #273441;
+  }
+  #gsm-reconstruction-intro h1 { margin: 0 0 8px; font-size: 28px; }
+  #gsm-reconstruction-intro .gsm-lead { margin: 0 0 22px; line-height: 1.45; }
+  #gsm-reconstruction-intro .gsm-columns { display: flex; flex-wrap: wrap; gap: 24px; }
+  #gsm-reconstruction-intro .gsm-column { flex: 1 1 430px; min-width: 300px; }
+  #gsm-reconstruction-intro h2 { margin: 0 0 12px; font-size: 21px; }
+  #gsm-reconstruction-intro ul { list-style: none; margin: 0; padding: 0; }
+  #gsm-reconstruction-intro li { margin: 0 0 7px; }
+  #gsm-reconstruction-intro .gsm-analysis-link {
+    display: block;
+    padding: 10px 12px;
+    border: 1px solid #d5dee6;
+    border-radius: 4px;
+    color: #15598a;
+    text-decoration: none;
+    background: #fff;
+  }
+  #gsm-reconstruction-intro .gsm-analysis-link:hover,
+  #gsm-reconstruction-intro .gsm-analysis-link:focus {
+    background: #eef6fb;
+    border-color: #7bb1d2;
+    text-decoration: underline;
+  }
+  #gsm-reconstruction-intro .gsm-status { margin-top: 16px; min-height: 1.2em; color: #a33; }
+</style>
+
+<div id="gsm-reconstruction-intro">
+  <h1>GSM reconstruction pipeline</h1>
+  <p class="gsm-lead">Выберите отдельный инструмент или полный пайплайн. Откроется Run WDL analysis с выбранной WDL; выходную папку и входные данные можно указать в форме анализа.</p>
+
+  <div class="gsm-columns">
+    <section class="gsm-column" aria-labelledby="gsm-isolated-title" data-wdl-group="Isolated_instruments">
+      <h2 id="gsm-isolated-title">Одиночные инструменты</h2>
+      <ul>
+        <li><a class="gsm-analysis-link" href="#de=analyses/Methods/Workflow%20utils/Run%20WDL%20analysis" data-wdl="1.1_fastp">1.1 · fastp</a></li>
+        <li><a class="gsm-analysis-link" href="#de=analyses/Methods/Workflow%20utils/Run%20WDL%20analysis" data-wdl="1.2_fastqc">1.2 · fastqc</a></li>
+        <li><a class="gsm-analysis-link" href="#de=analyses/Methods/Workflow%20utils/Run%20WDL%20analysis" data-wdl="1.3_SPAdes">1.3 · SPAdes</a></li>
+        <li><a class="gsm-analysis-link" href="#de=analyses/Methods/Workflow%20utils/Run%20WDL%20analysis" data-wdl="1.4_quast">1.4 · quast</a></li>
+        <li><a class="gsm-analysis-link" href="#de=analyses/Methods/Workflow%20utils/Run%20WDL%20analysis" data-wdl="1.5_PROKKA">1.5 · PROKKA</a></li>
+        <li><a class="gsm-analysis-link" href="#de=analyses/Methods/Workflow%20utils/Run%20WDL%20analysis" data-wdl="2.1_bactabolize">2.1 · bactabolize</a></li>
+        <li><a class="gsm-analysis-link" href="#de=analyses/Methods/Workflow%20utils/Run%20WDL%20analysis" data-wdl="2.1_gapseq">2.1 · gapseq</a></li>
+        <li><a class="gsm-analysis-link" href="#de=analyses/Methods/Workflow%20utils/Run%20WDL%20analysis" data-wdl="2.1_modelseed">2.1 · modelseed</a></li>
+        <li><a class="gsm-analysis-link" href="#de=analyses/Methods/Workflow%20utils/Run%20WDL%20analysis" data-wdl="2.1_reconstructor">2.1 · reconstructor</a></li>
+        <li><a class="gsm-analysis-link" href="#de=analyses/Methods/Workflow%20utils/Run%20WDL%20analysis" data-wdl="2.2_cobramod">2.2 · cobramod</a></li>
+        <li><a class="gsm-analysis-link" href="#de=analyses/Methods/Workflow%20utils/Run%20WDL%20analysis" data-wdl="2.3_memote">2.3 · memote</a></li>
+        <li><a class="gsm-analysis-link" href="#de=analyses/Methods/Workflow%20utils/Run%20WDL%20analysis" data-wdl="2.4_BioEMMA">2.4 · BioEMMA</a></li>
+      </ul>
+    </section>
+
+    <section class="gsm-column" aria-labelledby="gsm-pipeline-title" data-wdl-group="Pipeline_variants">
+      <h2 id="gsm-pipeline-title">Полный пайплайн</h2>
+      <ul>
+        <li><a class="gsm-analysis-link" href="#de=analyses/Methods/Workflow%20utils/Run%20WDL%20analysis" data-wdl="bactabolize_from_annotation">Bactabolize · from annotation</a></li>
+        <li><a class="gsm-analysis-link" href="#de=analyses/Methods/Workflow%20utils/Run%20WDL%20analysis" data-wdl="bactabolize_from_sequences">Bactabolize · from sequences</a></li>
+        <li><a class="gsm-analysis-link" href="#de=analyses/Methods/Workflow%20utils/Run%20WDL%20analysis" data-wdl="bactabolize_gapseq_modelseed_from_annotation">Bactabolize + Gapseq + ModelSEED · from annotation</a></li>
+        <li><a class="gsm-analysis-link" href="#de=analyses/Methods/Workflow%20utils/Run%20WDL%20analysis" data-wdl="bactabolize_gapseq_modelseed_from_sequences">Bactabolize + Gapseq + ModelSEED · from sequences</a></li>
+        <li><a class="gsm-analysis-link" href="#de=analyses/Methods/Workflow%20utils/Run%20WDL%20analysis" data-wdl="gapseq_from_annotation">Gapseq · from annotation</a></li>
+        <li><a class="gsm-analysis-link" href="#de=analyses/Methods/Workflow%20utils/Run%20WDL%20analysis" data-wdl="gapseq_from_sequences">Gapseq · from sequences</a></li>
+        <li><a class="gsm-analysis-link" href="#de=analyses/Methods/Workflow%20utils/Run%20WDL%20analysis" data-wdl="gapseq_modelseed_reconstructor_from_annotation">Gapseq + ModelSEED + Reconstructor · from annotation</a></li>
+        <li><a class="gsm-analysis-link" href="#de=analyses/Methods/Workflow%20utils/Run%20WDL%20analysis" data-wdl="gapseq_modelseed_reconstructor_from_sequences">Gapseq + ModelSEED + Reconstructor · from sequences</a></li>
+        <li><a class="gsm-analysis-link" href="#de=analyses/Methods/Workflow%20utils/Run%20WDL%20analysis" data-wdl="modelseed_from_annotation">ModelSEED · from annotation</a></li>
+        <li><a class="gsm-analysis-link" href="#de=analyses/Methods/Workflow%20utils/Run%20WDL%20analysis" data-wdl="modelseed_from_sequences">ModelSEED · from sequences</a></li>
+      </ul>
+    </section>
+  </div>
+  <p class="gsm-status" role="status" aria-live="polite"></p>
+</div>
+
+<script type="text/javascript">
+  $(function () {
+    var root = $("#gsm-reconstruction-intro");
+    var status = root.find(".gsm-status");
+    var analysisPath = "analyses/Methods/Workflow utils/Run WDL analysis";
+    var wdlRoot = "data/Collaboration/Demo/Data/GSM_reconstruction_pipeline/";
+
+    root.on("click", "a[data-wdl]", function (event) {
+      event.preventDefault();
+
+      var link = $(this);
+      var group = link.closest("section").attr("data-wdl-group");
+      var wdlPath = wdlRoot + group + "/" + link.attr("data-wdl");
+      var attempt = 0;
+      status.text("Открываем Run WDL analysis…");
+
+      if (typeof openDocument !== "function" || !openDocument(analysisPath, true)) {
+        status.text("Не удалось открыть Run WDL analysis. Проверьте доступ к анализу.");
+        return;
+      }
+
+      function selectWdl() {
+        var doc = typeof getActiveDocument === "function" ? getActiveDocument() : null;
+        if (doc && doc.completeName === analysisPath && doc.propertyPane &&
+            typeof doc.setParameters === "function") {
+          var model = doc.propertyPane.getModel();
+          var propertyName = model && model.getProperty("wdlPath") ? "wdlPath" :
+            (model && model.getProperty("wdlScriptPath") ? "wdlScriptPath" : null);
+          if (!propertyName) {
+            status.text("Не найдено поле WDL в форме анализа.");
+            return;
+          }
+          var completed = false;
+          doc.setParameters([{name: propertyName, value: wdlPath}], function () {
+            completed = true;
+            var selected = doc.getParameter(propertyName);
+            status.text(String(selected) === wdlPath ? "" :
+              "WDL не выбрана. Проверьте тип и доступность элемента: " + wdlPath);
+          });
+          window.setTimeout(function () {
+            if (!completed) status.text("Не удалось выбрать WDL: " + wdlPath);
+          }, 15000);
+          return;
+        }
+        if (++attempt < 150) {
+          window.setTimeout(selectWdl, 200);
+        } else {
+          status.text("Анализ открыт, но WDL не удалось выбрать автоматически.");
+        }
+      }
+      selectWdl();
+    });
+  });
+</script>

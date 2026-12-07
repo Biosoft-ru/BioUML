@@ -114,9 +114,6 @@ public class JScriptContext
             }
             ImporterTopLevel scope = getScope();
             scope.initStandardObjects(threadContext, false);
-            JScriptVisiblePlugin jsPlugin = JScriptVisiblePlugin.getInstance();
-            if( jsPlugin != null )
-                loadExtensions(jsPlugin, threadContext, scope);
             context.set(threadContext);
         }
 
@@ -133,6 +130,17 @@ public class JScriptContext
             //context.initStandardObjects(getScope());
         }
 
+        // A thread can create its Rhino scope before the JavaScript plugin starts.
+        JScriptVisiblePlugin plugin = JScriptVisiblePlugin.getInstance();
+        if( plugin != null )
+        {
+            ImporterTopLevel threadScope = getScope();
+            if( threadScope.getAssociatedValue(EXTENSIONS_LOADED) == null )
+            {
+                threadScope.associateValue(EXTENSIONS_LOADED, Boolean.TRUE);
+                loadExtensions(plugin, threadContext, threadScope);
+            }
+        }
         return threadContext;
     }
 
@@ -544,7 +552,10 @@ public class JScriptContext
 
     public static void loadExtensions(JScriptVisiblePlugin help)
     {
-        loadExtensions( help, getContext(), getScope() );
+        Context context = getContext();
+        ImporterTopLevel threadScope = getScope();
+        threadScope.associateValue(EXTENSIONS_LOADED, Boolean.TRUE);
+        loadExtensions(help, context, threadScope);
     }
 
     public static void loadExtensions(JScriptVisiblePlugin help, Context context, ScriptableObject scope)
@@ -552,6 +563,8 @@ public class JScriptContext
         loadFunctionExtensions("ru.biosoft.plugins.javascript.function", help.getFunctions(), context, scope);
         loadHostObjectExtensions("ru.biosoft.plugins.javascript.hostObject", help.getHostObjects(), context, scope);
     }
+
+    private static final Object EXTENSIONS_LOADED = new Object();
 
     /**
      * Load all executable extensions for the specified extension point.
