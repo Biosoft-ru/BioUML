@@ -189,7 +189,9 @@ public class NextFlowPreprocessor
     private void processCommand(Compartment task, boolean hasStdout, boolean hasStdErr)
     {
         String command = WorkflowUtil.getCommand( task );
-        ConversionResult converted = processIf( command );
+        //        ConversionResult converted = processIf( command );
+        ConversionResult converted = processComplexPlaceholders( command, getVariables( task ).keySet(), true );
+
         for( ExpressionInfo dec : converted.declarations )
             WorkflowUtil.addBeforeCommand( task, dec );
 
@@ -361,27 +363,92 @@ public class NextFlowPreprocessor
         return expression;
     }
 
+//    private String processSepCommand2(String command, Compartment task)
+//    {
+//        Set<String> seps = findSeps( command );
+//        Set<String> newNames = new HashSet<>();
+//        for( String sep : seps )
+//        {
+//            String name = getSepName( sep );
+//            String del = getSepDelimiter( sep );
+//            String newName = name + "_joined";
+//            int i = 1;
+//            while( newNames.contains( newName ) )
+//            {
+//                newName = name + "_joined_" + i;
+//                i++;
+//            }
+//            ExpressionInfo dec = new ExpressionInfo( "String", newName, "sep_wdl ( '" + del.replace( "'", "\\'" ) + "', " + name + ")" );
+//            WorkflowUtil.addBeforeCommand( task, dec );
+//            command = command.replace( sep, "~{" + newName + "}" );
+//            newNames.add( newName );
+//        }
+//        return command;
+//    }
+    
     private String processSepCommand(String command, Compartment task)
     {
-        Set<String> seps = findSeps( command );
-        Set<String> newNames = new HashSet<>();
-        for( String sep : seps )
+        Pattern pattern = Pattern.compile( "^\\s*sep\\s*=\\s*(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')\\s+(.+)$", Pattern.DOTALL );
+
+        Set<String> newNames = new HashSet<>( getVariables( task ).keySet() );
+
+        StringBuilder result = new StringBuilder();
+        int index = 0;
+
+        while( index < command.length() )
         {
-            String name = getSepName( sep );
-            String del = getSepDelimiter( sep );
-            String newName = name + "_joined";
-            int i = 1;
-            while( newNames.contains( newName ) )
+            if( !isPlaceholderStart( command, index ) )
             {
-                newName = name + "_joined_" + i;
-                i++;
+                result.append( command.charAt( index++ ) );
+                continue;
             }
-            ExpressionInfo dec = new ExpressionInfo( "String", newName, "sep_wdl ( '" + del.replace( "'", "\\'" ) + "', " + name + ")" );
+
+            int end = findPlaceholderEnd( command, index );
+
+            if( end < 0 )
+            {
+                result.append( command.charAt( index++ ) );
+                continue;
+            }
+
+            String content = command.substring( index + 2, end );
+            Matcher matcher = pattern.matcher( content );
+
+            if( !matcher.matches() )
+            {
+                result.append( command, index, end + 1 );
+                index = end + 1;
+                continue;
+            }
+
+            String delimiter = matcher.group( 1 );
+            String expression = matcher.group( 2 ).trim();
+
+            if( expression.matches( "(?s)^(default|true|false|sep)\\s*=.*" ) )
+            {
+                result.append( command, index, end + 1 );
+                index = end + 1;
+                continue;
+            }
+
+            String baseName = expression.matches( "[a-zA-Z_][a-zA-Z0-9_]*" ) ? expression + "_joined" : "sep_joined";
+
+            String newName = baseName;
+            int i = 1;
+
+            while( !newNames.add( newName ) )
+                newName = baseName + "_" + i++;
+
+            ExpressionInfo dec = new ExpressionInfo( "String", newName, "sep_wdl(" + delimiter + ", " + expression + ")" );
+
             WorkflowUtil.addBeforeCommand( task, dec );
-            command = command.replace( sep, "~{" + newName + "}" );
-            newNames.add( newName );
+
+            result.append( "~{" ).append( newName ).append( "}" );
+
+            index = end + 1;
         }
-        return command;
+
+        return result.toString();
     }
 
     private String processBooleanCommand(String command, Compartment task)
@@ -1611,5 +1678,66 @@ public class NextFlowPreprocessor
         System.out.println( converted );
 
         System.out.println( "Same object value: " + command.equals( converted ) );
+    }
+
+    public static ConversionResult processComplexPlaceholders(String command, Set<String> usedNames, boolean dollarPlaceholders)
+    {
+        List<ExpressionInfo> declarations = new ArrayList<>();
+        Set<String> names = new HashSet<>( usedNames );
+        StringBuilder result = new StringBuilder();
+        int counter = 0;
+        int index = 0;
+
+        while( index < command.length() )
+        {
+            boolean placeholder = command.startsWith( "~{", index ) || ( dollarPlaceholders && command.startsWith( "${", index ) );
+
+            if( !placeholder )
+            {
+                result.append( command.charAt( index++ ) );
+                continue;
+            }
+
+            int end = findPlaceholderEnd( command, index );
+
+            if( end < 0 )
+            {
+                result.append( command.charAt( index++ ) );
+                continue;
+            }
+
+            String content = command.substring( index + 2, end ).trim();
+            boolean simpleVariable = content.matches( "[a-zA-Z_][a-zA-Z0-9_]*" );
+            boolean hasOptions = content.matches( "(?s)^(sep|default|true|false)\\s*=.*" );
+            boolean simpleFunction = isSimpleFunctionPlaceholder( content );
+
+            if( simpleVariable || hasOptions || simpleFunction )
+            {
+                result.append( command, index, end + 1 );
+            }
+            else
+            {
+                String varName;
+
+                do
+                {
+                    varName = "var_" + counter++;
+                }
+                while( names.contains( varName ) );
+                
+                names.add( varName );
+                declarations.add( new ExpressionInfo( "String", varName, content ) );
+                result.append( "${" ).append( varName ).append( "}" );
+            }
+            index = end + 1;
+        }
+
+        return new ConversionResult( declarations, result.toString() );
+    }
+    
+    private static boolean isSimpleFunctionPlaceholder(String expression)
+    {
+        Matcher matcher = Pattern.compile( "^([a-zA-Z_][a-zA-Z0-9_]*)\\([^()]*\\)$", Pattern.DOTALL ).matcher( expression );
+        return matcher.matches() && StreamEx.of( NextFlowVelocityHelper.getWDLFunctions() ).toSet().contains( matcher.group( 1 ) );
     }
 }
