@@ -437,7 +437,7 @@ void text() #Text :
         jjtThis.setQuote(stringToken.image.charAt(0));
     }
 }
-void expressionInBrackets() #void :
+void expressionInBrackets() #Expression :
 {}
 {
     ((<LPAREN> { jjtThis.setElement(token.image); }) #RegularFormulaElement)
