@@ -19,20 +19,38 @@ public class ScatterProcessor extends NextFlowVelocityHelper
     {
         super( diagram );
     }
+    
     public String printCycle(Compartment cycle)
     {
+        return printCycle( cycle, null );
+    }
+
+    public String printCycle(Compartment cycle, String conditionName)
+    {
         StringBuilder sb = new StringBuilder();
+
         List<Node> contextNodes = new ArrayList<>();
+
         Node cycleVariable = WorkflowUtil.getCycleVariableNode( cycle );
         contextNodes.add( cycleVariable );
+
         conditionalContextIndex = 0;
         scatterContextIndex = 0;
+
+        String array = getCycleName( cycle );
+
+        if( conditionName != null )
+            array = "conditionalInput(" + conditionName + ", " + array + ")";
+
         sb.append( "\n context = createScatter(" );
-        sb.append( getCycleName( cycle ) );
+        sb.append( array );
         sb.append( ")" );
+
         printCycleContent( cycle, contextNodes, sb, "context" );
+
         return sb.toString();
     }
+    
     private void printCycleContent(Compartment cycle, List<Node> contextNodes, StringBuilder sb, String contextName)
     {
         List<Node> nodes = WorkflowUtil.orderCallsScatters( cycle );

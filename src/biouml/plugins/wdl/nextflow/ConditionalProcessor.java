@@ -11,10 +11,12 @@ import biouml.plugins.wdl.WorkflowUtil;
 public class ConditionalProcessor extends NextFlowVelocityHelper
 {
     private int conditionalIndex = 0;
+    private final ScatterProcessor scatterProcessor;
 
     public ConditionalProcessor(Diagram diagram)
     {
         super( diagram );
+        scatterProcessor = new ScatterProcessor( diagram );
     }
 
     public String printConditional(Compartment conditional)
@@ -56,7 +58,7 @@ public class ConditionalProcessor extends NextFlowVelocityHelper
             }
             else if( WorkflowUtil.isCycle( node ) )
             {
-                throw new UnsupportedOperationException( "Scatter inside asynchronous conditional is not supported yet" );
+                sb.append( scatterProcessor.printCycle( (Compartment)node, conditionName ) );
             }
         }
     }
