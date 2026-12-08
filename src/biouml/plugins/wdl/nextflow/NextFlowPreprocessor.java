@@ -174,8 +174,11 @@ public class NextFlowPreprocessor
         {
             for( ExpressionInfo info : (ExpressionInfo[])beforeCommand )
             {
-                AstExpression ast = new ExpressionParser().parseExpression( info.getExpression() );
-                String expression = new WDLNextflowFormatter().format( ast );
+                String expression = info.getExpression();
+                if (expression == null)
+                    expression = "null";
+                AstExpression ast = new ExpressionParser().parseExpression( expression );
+                expression = new WDLNextflowFormatter().format( ast );
                 expression = processExpression( expression, diagram, getVariables( task ) );
                 info.setExpression( expression );
             }
@@ -264,6 +267,7 @@ public class NextFlowPreprocessor
             {
                 String name = getSepName( sep );
                 expression = expression.replace( "\"" + sep + "\"", "stringify_wdl(" + name + ")" );
+                expression = expression.replace( "\'" + sep + "\'", "stringify_wdl(" + name + ")" );
             }
             else
             {
@@ -347,20 +351,80 @@ public class NextFlowPreprocessor
 
     private String processDefaultCommand(String command, Compartment task)
     {
-        Pattern pattern = Pattern.compile( "~\\{\\s*default\\s*=\\s*(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')" + "\\s+([^}]+)\\}" );
+        String quoted = "(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')";
+
+        String optionNames = "default|sep|true|false";
+
+        Pattern pattern = Pattern.compile( "~\\{\\s*((?:(?:" + optionNames + ")\\s*=\\s*" + quoted + "\\s+)+)([^}]+)\\}" );
+
+        Pattern optionPattern = Pattern.compile( "(" + optionNames + ")\\s*=\\s*(" + quoted + ")" );
+
         Matcher matcher = pattern.matcher( command );
+
         StringBuffer result = new StringBuffer();
+
         int index = 1;
+
         while( matcher.find() )
         {
-            String defaultValue = matcher.group( 1 );
+            String defaultValue = null;
+            String delimiter = null;
+            String trueValue = null;
+            String falseValue = null;
+
             String expression = matcher.group( 2 ).trim();
+
+            Matcher options = optionPattern.matcher( matcher.group( 1 ) );
+
+            while( options.find() )
+            {
+                switch( options.group( 1 ) )
+                {
+                    case "default":
+                        defaultValue = options.group( 2 );
+                        break;
+                    case "sep":
+                        delimiter = options.group( 2 );
+                        break;
+                    case "true":
+                        trueValue = options.group( 2 );
+                        break;
+                    case "false":
+                        falseValue = options.group( 2 );
+                        break;
+                }
+            }
+
+            if( defaultValue == null )
+                continue;
+
             String newName = "default_command_" + index++;
-            ExpressionInfo dec = new ExpressionInfo( "String", newName, "select_first_wdl([" + expression + ", " + defaultValue + "])" );
+
+            String newExpression;
+
+            if( delimiter != null )
+            {
+                newExpression = "defined_wdl(" + expression + ") ? sep_wdl(" + delimiter + ", " + expression + ") : " + defaultValue;
+            }
+            else if( trueValue != null && falseValue != null )
+            {
+                newExpression = "defined_wdl(" + expression + ") ? ((" + expression + ") ? " + trueValue + " : " + falseValue + ") : "
+                        + defaultValue;
+            }
+            else
+            {
+                newExpression = "select_first_wdl([" + expression + ", " + defaultValue + "])";
+            }
+
+            ExpressionInfo dec = new ExpressionInfo( "String", newName, newExpression );
+
             WorkflowUtil.addBeforeCommand( task, dec );
+
             matcher.appendReplacement( result, Matcher.quoteReplacement( "~{" + newName + "}" ) );
         }
+
         matcher.appendTail( result );
+
         return result.toString();
     }
 
@@ -519,7 +583,7 @@ public class NextFlowPreprocessor
         for( Compartment conditional : diagram.recursiveStream().select( Compartment.class )
                 .filter( c -> WorkflowUtil.isConditional( c ) ) )
         {
-            if( WorkflowUtil.isInCycle( conditional ) )
+            if( WorkflowUtil.isInCycle( conditional ) || ConditionalProcessor.isChannelCondition( conditional ))
                 continue;
             for( Node node : conditional.getNodes() )
             {
