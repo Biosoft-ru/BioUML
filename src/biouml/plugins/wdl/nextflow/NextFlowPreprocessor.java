@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Map.Entry;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -104,6 +105,9 @@ public class NextFlowPreprocessor
                 hasStdout = hasStdout || processStdout( output );
                 hasStdErr = hasStdErr || processStderr( output );
             }
+            processRuntime(task);
+            processHints( task );
+            processRequirementss( task );
             processCommand( task, hasStdout, hasStdErr );
             processBeforeCommand( diagram, task );
         }
@@ -123,7 +127,7 @@ public class NextFlowPreprocessor
             else
                 variables = getVariables( WorkflowUtil.getEnclosingdWorkflow( node ) );
             expression = processSep( expression, node );
-            expression = processExpression( expression, diagram, variables );
+            expression = processExpression( expression, variables );
             WorkflowUtil.setExpression( node, expression );
 
 
@@ -133,11 +137,53 @@ public class NextFlowPreprocessor
                 AstExpression ast = new ExpressionParser().parseExpression( defaultValue );
                 defaultValue = new WDLNextflowFormatter().format( ast );
                 defaultValue = processSep( defaultValue, node );
-                defaultValue = processExpression( defaultValue, diagram, variables );
+                defaultValue = processExpression( defaultValue, variables );
                 WorkflowUtil.setDefaultValue( node, defaultValue );
             }
         }
         return result;
+    }
+    
+    private void processRuntime(Compartment task) throws ParseException
+    {
+        Map<String, String> runtime = WorkflowUtil.getRuntime( task );
+        if( runtime == null )
+            return;
+        for( Entry<String, String> e: runtime.entrySet())
+        {
+           String value = e.getValue();
+           String newValue = convertExpression( value, null, task );
+           runtime.put( e.getKey(), newValue );
+        }
+        WorkflowUtil.setRuntime( task, runtime );
+    }
+    
+    private void processHints(Compartment task) throws ParseException
+    {
+        Map<String, String> hints = WorkflowUtil.getHints( task );
+        if (hints == null)
+            return;
+        for (Entry<String, String> e: hints.entrySet())
+        {
+           String value = e.getValue();
+           String newValue = convertExpression( value, null, task );
+           hints.put( e.getKey(), newValue );
+        }
+        WorkflowUtil.setHints( task, hints );
+    }
+    
+    private void processRequirementss(Compartment task) throws ParseException
+    {
+        Map<String, String> requirements = WorkflowUtil.getRequirements( task );
+        if (requirements == null)
+            return;
+        for (Entry<String, String> e: requirements.entrySet())
+        {
+           String value = e.getValue();
+           String newValue = convertExpression( value, null, task );
+           requirements.put( e.getKey(), newValue );
+        }
+        WorkflowUtil.setRequirements( task, requirements );
     }
 
     private void processCommand(Compartment task, boolean hasStdout, boolean hasStdErr)
@@ -179,10 +225,22 @@ public class NextFlowPreprocessor
                     expression = "null";
                 AstExpression ast = new ExpressionParser().parseExpression( expression );
                 expression = new WDLNextflowFormatter().format( ast );
-                expression = processExpression( expression, diagram, getVariables( task ) );
+                expression = processExpression( expression, getVariables( task ) );
                 info.setExpression( expression );
             }
         }
+    }
+    
+    
+    private String convertExpression(String expression, Diagram diagram, Compartment task) throws ParseException
+    {
+        if( expression == null || expression.isEmpty() )
+            return expression;
+
+        AstExpression ast = new ExpressionParser().parseExpression( expression );
+        expression = new WDLNextflowFormatter().format( ast );
+
+        return processExpression( expression, getVariables( task ) );
     }
 
     private boolean processStdout(Node output) throws ParseException
@@ -446,7 +504,7 @@ public class NextFlowPreprocessor
         return variables;
     }
 
-    private String processExpression(String expression, Diagram diagram, Map<String, String> variables)
+    private String processExpression(String expression, Map<String, String> variables)
     {
         expression = removeGlobs( expression );
         expression = processWDLFunctions( expression, false );
