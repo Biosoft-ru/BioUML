@@ -1,5 +1,7 @@
 package biouml.plugins.wdl.model;
 
+import biouml.plugins.wdl.diagram.WDLConstants;
+
 public class CommandInfo
 {
     public static String TYPE_EXEC = "exec";
@@ -7,7 +9,8 @@ public class CommandInfo
     public static String TYPE_SHELL = "shell";
     
     private String type = TYPE_SCRIPT;
-   
+    private String wdlType = WDLConstants.ARROW_COMMAND_TYPE;
+    
     private String script;
     
     public CommandInfo()
@@ -15,9 +18,10 @@ public class CommandInfo
         
     }
     
-    public CommandInfo(String script)
+    public CommandInfo(String script, String type)
     {
         this.script = script;
+        this.type = type;
     }
     public String getScript()
     {
@@ -41,5 +45,15 @@ public class CommandInfo
     public String[] getAvailableTypes()
     {
         return new String[] {TYPE_SCRIPT, TYPE_SHELL, TYPE_EXEC};
+    }
+
+    public String getWdlType()
+    {
+        return wdlType;
+    }
+
+    public void setWdlType(String wdlType)
+    {
+        this.wdlType = wdlType;
     }
 }

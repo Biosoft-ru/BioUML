@@ -284,7 +284,7 @@ public class WDLImporter implements DataElementImporter
                 taskInfo.addBeforeCommand( createExpressionInfo( astDeclaration ) );
         }
         astTask.getRuntime().entrySet().stream().forEach( e -> taskInfo.setRuntime( e.getKey(), e.getValue() ) );
-        taskInfo.setCommand( new CommandInfo( astTask.getCommand() ) );
+        taskInfo.setCommand( new CommandInfo( astTask.getCommand(), astTask.getCommandType() ) );
         for( AstDeclaration astDeclaration : astTask.getInput() )
         {
             taskInfo.addInput( createExpressionInfo( astDeclaration ) );
