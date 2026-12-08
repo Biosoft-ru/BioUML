@@ -1815,7 +1815,7 @@ private final int jjStopStringLiteralDfa_2(int pos, long active0){
          if ((active0 & 0x20000L) != 0L)
          {
             jjmatchedKind = 18;
-            return 14;
+            return 47;
          }
          return -1;
       case 1:
@@ -1879,7 +1879,7 @@ private int jjMoveStringLiteralDfa2_2(long old0, long active0){
 private int jjMoveNfa_2(int startState, int curPos)
 {
    int startsAt = 0;
-   jjnewStateCnt = 16;
+   jjnewStateCnt = 51;
    int i = 1;
    jjstateSet[0] = startState;
    int kind = 0x7fffffff;
@@ -1895,68 +1895,154 @@ private int jjMoveNfa_2(int startState, int curPos)
             switch(jjstateSet[--i])
             {
                case 0:
-                  if ((0xbfffff7bffffffffL & l) != 0L)
+                  if ((0xbfffff6bffffffffL & l) != 0L)
                   {
                      if (kind > 18)
                         kind = 18;
-                     { jjCheckNAdd(12); }
+                     { jjCheckNAdd(45); }
                   }
-                  else if ((0x4000008400000000L & l) != 0L)
+                  else if ((0x4000009400000000L & l) != 0L)
                   {
                      if (kind > 18)
                         kind = 18;
                   }
                   if (curChar == 62)
-                     jjstateSet[jjnewStateCnt++] = 14;
+                     jjstateSet[jjnewStateCnt++] = 47;
+                  else if (curChar == 36)
+                     jjstateSet[jjnewStateCnt++] = 40;
                   else if (curChar == 39)
-                     { jjCheckNAddStates(59, 61); }
+                     { jjCheckNAddStates(10, 14); }
                   else if (curChar == 34)
-                     { jjCheckNAddStates(62, 64); }
+                     { jjCheckNAddStates(59, 63); }
                   break;
                case 2:
-                  { jjCheckNAddStates(62, 64); }
-                  break;
-               case 3:
-                  if ((0xfffffffbffffdbffL & l) != 0L)
-                     { jjCheckNAddStates(62, 64); }
+                  if (curChar == 34)
+                     { jjCheckNAddStates(64, 66); }
                   break;
                case 4:
+                  { jjCheckNAddStates(64, 66); }
+                  break;
+               case 5:
+                  if ((0xfffffffbffffdbffL & l) != 0L)
+                     { jjCheckNAddStates(64, 66); }
+                  break;
+               case 6:
+                  if (curChar == 34)
+                     { jjCheckNAddStates(67, 70); }
+                  break;
+               case 7:
+                  if (curChar == 39)
+                     { jjCheckNAddStates(71, 73); }
+                  break;
+               case 9:
+                  { jjCheckNAddStates(71, 73); }
+                  break;
+               case 10:
+                  if ((0xffffff7fffffdbffL & l) != 0L)
+                     { jjCheckNAddStates(71, 73); }
+                  break;
+               case 11:
+                  if (curChar == 39)
+                     { jjCheckNAddStates(67, 70); }
+                  break;
+               case 12:
+                  if ((0xffffff7bffffffffL & l) != 0L)
+                     { jjCheckNAddStates(67, 70); }
+                  break;
+               case 15:
+                  if (curChar == 36)
+                     jjstateSet[jjnewStateCnt++] = 1;
+                  break;
+               case 17:
+                  { jjCheckNAddStates(59, 63); }
+                  break;
+               case 18:
+                  if ((0xfffffffbffffdbffL & l) != 0L)
+                     { jjCheckNAddStates(59, 63); }
+                  break;
+               case 19:
                   if (curChar == 34 && kind > 14)
                      kind = 14;
                   break;
-               case 5:
+               case 20:
                   if (curChar == 39)
-                     { jjCheckNAddStates(59, 61); }
+                     { jjCheckNAddStates(10, 14); }
                   break;
-               case 7:
-                  { jjCheckNAddStates(59, 61); }
+               case 22:
+                  if (curChar == 34)
+                     { jjCheckNAddStates(18, 20); }
                   break;
-               case 8:
+               case 24:
+                  { jjCheckNAddStates(18, 20); }
+                  break;
+               case 25:
+                  if ((0xfffffffbffffdbffL & l) != 0L)
+                     { jjCheckNAddStates(18, 20); }
+                  break;
+               case 26:
+                  if (curChar == 34)
+                     { jjCheckNAddStates(21, 24); }
+                  break;
+               case 27:
+                  if (curChar == 39)
+                     { jjCheckNAddStates(25, 27); }
+                  break;
+               case 29:
+                  { jjCheckNAddStates(25, 27); }
+                  break;
+               case 30:
                   if ((0xffffff7fffffdbffL & l) != 0L)
-                     { jjCheckNAddStates(59, 61); }
+                     { jjCheckNAddStates(25, 27); }
                   break;
-               case 9:
+               case 31:
+                  if (curChar == 39)
+                     { jjCheckNAddStates(21, 24); }
+                  break;
+               case 32:
+                  if ((0xffffff7bffffffffL & l) != 0L)
+                     { jjCheckNAddStates(21, 24); }
+                  break;
+               case 35:
+                  if (curChar == 36)
+                     jjstateSet[jjnewStateCnt++] = 21;
+                  break;
+               case 37:
+                  { jjCheckNAddStates(10, 14); }
+                  break;
+               case 38:
+                  if ((0xffffff7fffffdbffL & l) != 0L)
+                     { jjCheckNAddStates(10, 14); }
+                  break;
+               case 39:
                   if (curChar == 39 && kind > 14)
                      kind = 14;
                   break;
-               case 12:
-                  if ((0xbfffff7bffffffffL & l) == 0L)
+               case 42:
+                  if (curChar == 36)
+                     jjstateSet[jjnewStateCnt++] = 40;
+                  break;
+               case 45:
+                  if ((0xbfffff6bffffffffL & l) == 0L)
                      break;
                   if (kind > 18)
                      kind = 18;
-                  { jjCheckNAdd(12); }
+                  { jjCheckNAdd(45); }
                   break;
-               case 13:
-                  if ((0x4000008400000000L & l) != 0L && kind > 18)
+               case 46:
+                  if ((0x4000009400000000L & l) != 0L && kind > 18)
                      kind = 18;
                   break;
-               case 14:
+               case 47:
                   if (curChar == 62 && kind > 18)
                      kind = 18;
                   break;
-               case 15:
+               case 48:
                   if (curChar == 62)
-                     jjstateSet[jjnewStateCnt++] = 14;
+                     jjstateSet[jjnewStateCnt++] = 47;
+                  break;
+               case 50:
+                  if (kind > 18)
+                     kind = 18;
                   break;
                default : break;
             }
@@ -1970,11 +2056,16 @@ private int jjMoveNfa_2(int startState, int curPos)
             switch(jjstateSet[--i])
             {
                case 0:
-                  if ((0xd7ffffffffffffffL & l) != 0L)
+                  if ((0x97ffffffefffffffL & l) != 0L)
                   {
                      if (kind > 18)
                         kind = 18;
-                     { jjCheckNAdd(12); }
+                     { jjCheckNAdd(45); }
+                  }
+                  else if ((0x4000000010000000L & l) != 0L)
+                  {
+                     if (kind > 18)
+                        kind = 18;
                   }
                   else if (curChar == 125)
                   {
@@ -1986,43 +2077,143 @@ private int jjMoveNfa_2(int startState, int curPos)
                      if (kind > 15)
                         kind = 15;
                   }
+                  if (curChar == 92)
+                     jjstateSet[jjnewStateCnt++] = 50;
+                  else if (curChar == 126)
+                     jjstateSet[jjnewStateCnt++] = 40;
                   break;
                case 1:
-                  if (curChar == 92)
-                     jjstateSet[jjnewStateCnt++] = 2;
-                  break;
-               case 2:
-                  { jjCheckNAddStates(62, 64); }
+                  if (curChar == 123)
+                     { jjCheckNAddStates(67, 70); }
                   break;
                case 3:
-                  if ((0xffffffffefffffffL & l) != 0L)
-                     { jjCheckNAddStates(62, 64); }
-                  break;
-               case 6:
                   if (curChar == 92)
-                     jjstateSet[jjnewStateCnt++] = 7;
+                     jjstateSet[jjnewStateCnt++] = 4;
                   break;
-               case 7:
-                  { jjCheckNAddStates(59, 61); }
+               case 4:
+                  { jjCheckNAddStates(64, 66); }
+                  break;
+               case 5:
+                  if ((0xffffffffefffffffL & l) != 0L)
+                     { jjCheckNAddStates(64, 66); }
                   break;
                case 8:
-                  if ((0xffffffffefffffffL & l) != 0L)
-                     { jjCheckNAddStates(59, 61); }
+                  if (curChar == 92)
+                     jjstateSet[jjnewStateCnt++] = 9;
+                  break;
+               case 9:
+                  { jjCheckNAddStates(71, 73); }
                   break;
                case 10:
+                  if ((0xffffffffefffffffL & l) != 0L)
+                     { jjCheckNAddStates(71, 73); }
+                  break;
+               case 12:
+                  if ((0xd7ffffffffffffffL & l) != 0L)
+                     { jjCheckNAddStates(67, 70); }
+                  break;
+               case 13:
+                  if (curChar == 125)
+                     { jjCheckNAddStates(59, 63); }
+                  break;
+               case 14:
+                  if (curChar == 126)
+                     jjstateSet[jjnewStateCnt++] = 1;
+                  break;
+               case 16:
+                  if (curChar == 92)
+                     jjstateSet[jjnewStateCnt++] = 17;
+                  break;
+               case 17:
+                  { jjCheckNAddStates(59, 63); }
+                  break;
+               case 18:
+                  if ((0xffffffffefffffffL & l) != 0L)
+                     { jjCheckNAddStates(59, 63); }
+                  break;
+               case 21:
+                  if (curChar == 123)
+                     { jjCheckNAddStates(21, 24); }
+                  break;
+               case 23:
+                  if (curChar == 92)
+                     jjstateSet[jjnewStateCnt++] = 24;
+                  break;
+               case 24:
+                  { jjCheckNAddStates(18, 20); }
+                  break;
+               case 25:
+                  if ((0xffffffffefffffffL & l) != 0L)
+                     { jjCheckNAddStates(18, 20); }
+                  break;
+               case 28:
+                  if (curChar == 92)
+                     jjstateSet[jjnewStateCnt++] = 29;
+                  break;
+               case 29:
+                  { jjCheckNAddStates(25, 27); }
+                  break;
+               case 30:
+                  if ((0xffffffffefffffffL & l) != 0L)
+                     { jjCheckNAddStates(25, 27); }
+                  break;
+               case 32:
+                  if ((0xd7ffffffffffffffL & l) != 0L)
+                     { jjCheckNAddStates(21, 24); }
+                  break;
+               case 33:
+                  if (curChar == 125)
+                     { jjCheckNAddStates(10, 14); }
+                  break;
+               case 34:
+                  if (curChar == 126)
+                     jjstateSet[jjnewStateCnt++] = 21;
+                  break;
+               case 36:
+                  if (curChar == 92)
+                     jjstateSet[jjnewStateCnt++] = 37;
+                  break;
+               case 37:
+                  { jjCheckNAddStates(10, 14); }
+                  break;
+               case 38:
+                  if ((0xffffffffefffffffL & l) != 0L)
+                     { jjCheckNAddStates(10, 14); }
+                  break;
+               case 40:
                   if (curChar == 123 && kind > 15)
                      kind = 15;
                   break;
-               case 11:
+               case 41:
+                  if (curChar == 126)
+                     jjstateSet[jjnewStateCnt++] = 40;
+                  break;
+               case 43:
+                  if (curChar == 123 && kind > 15)
+                     kind = 15;
+                  break;
+               case 44:
                   if (curChar == 125 && kind > 16)
                      kind = 16;
                   break;
-               case 12:
-                  if ((0xd7ffffffffffffffL & l) == 0L)
+               case 45:
+                  if ((0x97ffffffefffffffL & l) == 0L)
                      break;
                   if (kind > 18)
                      kind = 18;
-                  { jjCheckNAdd(12); }
+                  { jjCheckNAdd(45); }
+                  break;
+               case 46:
+                  if ((0x4000000010000000L & l) != 0L && kind > 18)
+                     kind = 18;
+                  break;
+               case 49:
+                  if (curChar == 92)
+                     jjstateSet[jjnewStateCnt++] = 50;
+                  break;
+               case 50:
+                  if (kind > 18)
+                     kind = 18;
                   break;
                default : break;
             }
@@ -2040,22 +2231,54 @@ private int jjMoveNfa_2(int startState, int curPos)
             switch(jjstateSet[--i])
             {
                case 0:
-               case 12:
+               case 45:
                   if (!jjCanMove_0(hiByte, i1, i2, l1, l2))
                      break;
                   if (kind > 18)
                      kind = 18;
-                  { jjCheckNAdd(12); }
+                  { jjCheckNAdd(45); }
                   break;
-               case 2:
-               case 3:
+               case 4:
+               case 5:
                   if (jjCanMove_0(hiByte, i1, i2, l1, l2))
-                     { jjCheckNAddStates(62, 64); }
+                     { jjCheckNAddStates(64, 66); }
                   break;
-               case 7:
-               case 8:
+               case 9:
+               case 10:
                   if (jjCanMove_0(hiByte, i1, i2, l1, l2))
-                     { jjCheckNAddStates(59, 61); }
+                     { jjCheckNAddStates(71, 73); }
+                  break;
+               case 12:
+                  if (jjCanMove_0(hiByte, i1, i2, l1, l2))
+                     { jjAddStates(67, 70); }
+                  break;
+               case 17:
+               case 18:
+                  if (jjCanMove_0(hiByte, i1, i2, l1, l2))
+                     { jjCheckNAddStates(59, 63); }
+                  break;
+               case 24:
+               case 25:
+                  if (jjCanMove_0(hiByte, i1, i2, l1, l2))
+                     { jjCheckNAddStates(18, 20); }
+                  break;
+               case 29:
+               case 30:
+                  if (jjCanMove_0(hiByte, i1, i2, l1, l2))
+                     { jjCheckNAddStates(25, 27); }
+                  break;
+               case 32:
+                  if (jjCanMove_0(hiByte, i1, i2, l1, l2))
+                     { jjAddStates(21, 24); }
+                  break;
+               case 37:
+               case 38:
+                  if (jjCanMove_0(hiByte, i1, i2, l1, l2))
+                     { jjCheckNAddStates(10, 14); }
+                  break;
+               case 50:
+                  if (jjCanMove_0(hiByte, i1, i2, l1, l2) && kind > 18)
+                     kind = 18;
                   break;
                default : if (i1 == 0 || l1 == 0 || i2 == 0 ||  l2 == 0) break; else break;
             }
@@ -2068,7 +2291,7 @@ private int jjMoveNfa_2(int startState, int curPos)
          kind = 0x7fffffff;
       }
       ++curPos;
-      if ((i = jjnewStateCnt) == (startsAt = 16 - (jjnewStateCnt = startsAt)))
+      if ((i = jjnewStateCnt) == (startsAt = 51 - (jjnewStateCnt = startsAt)))
          return curPos;
       try { curChar = input_stream.readChar(); }
       catch(java.io.IOException e) { return curPos; }
@@ -2116,8 +2339,8 @@ static final int[] jjnextStates = {
    151, 152, 153, 158, 159, 54, 55, 56, 58, 59, 34, 35, 36, 38, 39, 6, 
    7, 10, 23, 25, 26, 22, 27, 32, 33, 28, 30, 31, 43, 45, 46, 42, 
    47, 52, 53, 48, 50, 51, 134, 137, 142, 127, 132, 119, 121, 109, 117, 89, 
-   92, 96, 100, 78, 85, 70, 71, 156, 157, 160, 161, 6, 8, 9, 1, 3, 
-   4, 
+   92, 96, 100, 78, 85, 70, 71, 156, 157, 160, 161, 14, 15, 16, 18, 19, 
+   3, 5, 6, 2, 7, 12, 13, 8, 10, 11, 
 };
 private static final boolean jjCanMove_0(int hiByte, int i1, int i2, long l1, long l2)
 {
@@ -2257,30 +2480,38 @@ void TokenLexicalActions(Token matchedToken)
       case 12 :
         image.append(jjstrLiteralImages[12]);
         lengthOfMatch = jjstrLiteralImages[12].length();
-                                  isHeredoc = true;
+                                  isHeredoc = true; braceLevel = 0;
          break;
       case 13 :
         image.append(input_stream.GetSuffix(jjimageLen + (lengthOfMatch = jjmatchedPos + 1)));
- braceLevel+=1;
+ isHeredoc = false; braceLevel = 0;
          break;
       case 15 :
         image.append(input_stream.GetSuffix(jjimageLen + (lengthOfMatch = jjmatchedPos + 1)));
-                           braceLevel+=1;
+    // Track braces only inside placeholders. In a heredoc ${...} is shell text.
+    if (braceLevel > 0 || matchedToken.image.equals("~{")
+            || (!isHeredoc && matchedToken.image.equals("${")))
+        braceLevel++;
+    else
+        matchedToken.kind = ANY;
          break;
       case 16 :
         image.append(input_stream.GetSuffix(jjimageLen + (lengthOfMatch = jjmatchedPos + 1)));
-        braceLevel-=1;
-        if (braceLevel == 0 && !isHeredoc)
-        {
-                isHeredoc = false;
+        if (braceLevel > 0)
+                braceLevel--;
+        else if (!isHeredoc)
                 SwitchTo(DEFAULT);
-        }
          break;
       case 17 :
         image.append(jjstrLiteralImages[17]);
         lengthOfMatch = jjstrLiteralImages[17].length();
-    isHeredoc = false;
-    braceLevel = 0;
+    if (isHeredoc && braceLevel == 0)
+    {
+        isHeredoc = false;
+        SwitchTo(DEFAULT);
+    }
+    else
+        matchedToken.kind = ANY;
          break;
       default :
          break;
@@ -2377,7 +2608,7 @@ public static final String[] lexStateNames = {
 
 /** Lex State array. */
 public static final int[] jjnewLexState = {
-   -1, -1, -1, -1, -1, -1, 1, -1, -1, -1, -1, -1, 2, 2, -1, -1, -1, 0, -1, -1, -1, -1, -1, -1, -1, 
+   -1, -1, -1, -1, -1, -1, 1, -1, -1, -1, -1, -1, 2, 2, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 
    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 
    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 
    -1, -1, 
