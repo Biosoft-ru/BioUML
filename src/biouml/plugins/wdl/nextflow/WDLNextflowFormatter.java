@@ -126,33 +126,22 @@ public class WDLNextflowFormatter extends ExpressionFormatter
 
     private void processTernary(AstTernary ternary)
     {
-        for( int i = 0; i < ternary.getChildren().length; i++ )
-        {
-            processNode( ternary.jjtGetChild( i ) );
-        }
-    }
+        boolean needBrackets = ternary.jjtGetFirstToken() != null && "if".equals( ternary.jjtGetFirstToken().image );
 
-    private void processArray(AstArray array)
-    {
-//        boolean alreadyHas = array.jjtGetParent() != null && array.jjtGetParent().jjtGetParent() instanceof AstFunction
-//                && ( (AstFunction)array.jjtGetParent().jjtGetParent() ).toString().equals( "toArray" );
-//        boolean needToArray = false && !alreadyHas && containsChannel( array );
-//        if( needToArray )
-//            result.append( "toArray(" );
-        for( Node child : array.getChildren() )
+        if( needBrackets )
+            result.append( "(" );
+
+        for( Node child : ternary.getChildren() )
             processNode( child );
-//        if( needToArray )
-//            result.append( ")" );
+
+        if( needBrackets )
+            result.append( ")" );
     }
     
-    private boolean containsChannel(SimpleNode node)
+    private void processArray(AstArray array)
     {
-        for (Node child: node.getChildren())
-        {
-            if (child instanceof AstSubSymbol || child instanceof AstSymbol || child instanceof AstExpression)
-                return true;
-        }
-        return false;
+        for( Node child : array.getChildren() )
+            processNode( child );
     }
 
     protected void processSubSymbol(AstSubSymbol node)
@@ -168,12 +157,7 @@ public class WDLNextflowFormatter extends ExpressionFormatter
 
     protected void processText(AstText node)
     {
-        String content = node.toString();
-//        content = ensureDoubledBackslashes(content);// .content.replace( "\\", "\\\\");
-//        boolean hasQuote = content.contains( "\"" );
-//        result.append( hasQuote? "\'": "\"" );
-        result.append( content );
-//        result.append( hasQuote? "\'": "\"" );
+        result.append( node.toString() );
     }
 
     protected void processContainer(AstContainerElement node)
@@ -245,14 +229,6 @@ public class WDLNextflowFormatter extends ExpressionFormatter
     {
         s = s.trim();
         return s.startsWith("(") && s.endsWith(")");
-    }
-    
-    private void processMap2(AstMap astMap)
-    {
-        result.append( "[ " );
-        Map<String, SimpleNode> map = astMap.toMap();
-        result.append( StreamEx.of( map.entrySet() ).map( e -> e.getKey() + " : " + new WDLNextflowFormatter().format( e.getValue()) ).joining( ", " ) );
-        result.append( " ]" );
     }
 
     private void processPair(AstPair astPair)
