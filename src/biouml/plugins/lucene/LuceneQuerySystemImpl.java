@@ -41,6 +41,7 @@ import org.apache.lucene.index.DirectoryReader;
 import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.index.IndexWriterConfig;
 import org.apache.lucene.index.IndexWriterConfig.OpenMode;
+import org.apache.lucene.index.SerialMergeScheduler;
 import org.apache.lucene.index.IndexableField;
 import org.apache.lucene.index.StoredFields;
 import org.apache.lucene.index.Term;
@@ -770,11 +771,11 @@ public class LuceneQuerySystemImpl extends DefaultQuerySystem implements LuceneQ
     protected void deleteFromIndex(DataElementPath dePath, Logger cat) throws IOException
     {
 
-        IndexWriterConfig iwc = new IndexWriterConfig(analyzer);
-        Directory dir = FSDirectory.open(Paths.get(luceneDir));
-        IndexWriter writer = new IndexWriter(dir, iwc);
-
-        try
+        // Repository removals can run inside a script sandbox where managing Lucene worker threads is forbidden.
+        IndexWriterConfig config = new IndexWriterConfig(analyzer)
+                .setMergeScheduler(new SerialMergeScheduler());
+        try( Directory directory = FSDirectory.open(Paths.get(luceneDir));
+                IndexWriter writer = new IndexWriter(directory, config) )
         {
             deleteFromIndex(dePath, writer, cat);
         }
@@ -783,10 +784,6 @@ public class LuceneQuerySystemImpl extends DefaultQuerySystem implements LuceneQ
             if( cat != null )
                 cat.log(Level.SEVERE, "Indexing failed.", ioe );
             throw ioe;
-        }
-        finally
-        {
-            writer.close();
         }
     }
 
