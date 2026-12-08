@@ -4,6 +4,9 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.mozilla.javascript.Context;
+import org.mozilla.javascript.ImporterTopLevel;
+
 import com.eclipsesource.json.JsonObject;
 import com.eclipsesource.json.JsonValue;
 
@@ -12,6 +15,7 @@ import ru.biosoft.access.core.DataElement;
 import ru.biosoft.access.core.VectorDataCollection;
 import ru.biosoft.plugins.Plugins;
 import ru.biosoft.plugins.javascript.JSElement;
+import ru.biosoft.plugins.javascript.JScriptContext;
 
 /**
  * @author lan
@@ -94,5 +98,22 @@ public class TestWebScriptsProvider extends AbstractProviderTest
         assertNotNull(values.toString(), dataValue);
         assertNotNull(values.toString(), dataValue.asObject());
         assertNotNull(values.toString(), dataValue.asObject().get("get").asObject());
+    }
+
+    public void testJSContextWithScopeCreatedBeforeExtensions() throws Exception
+    {
+        Context context = JScriptContext.getContext();
+        ImporterTopLevel originalScope = JScriptContext.getScope();
+        ImporterTopLevel scope = new ImporterTopLevel(context);
+        assertFalse(scope.has("data", scope));
+        JScriptContext.setScope(scope);
+        try
+        {
+            testJSContext();
+        }
+        finally
+        {
+            JScriptContext.setScope(originalScope);
+        }
     }
 }

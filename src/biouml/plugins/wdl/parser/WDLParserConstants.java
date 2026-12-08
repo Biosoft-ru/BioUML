@@ -115,41 +115,47 @@ public interface WDLParserConstants {
   /** RegularExpression Id. */
   int QUESTION_MARK = 55;
   /** RegularExpression Id. */
-  int TEXT_STRING = 56;
+  int DOUBLE_QUOTED = 56;
   /** RegularExpression Id. */
-  int OCTAL_ESCAPE = 57;
+  int SINGLE_QUOTED = 57;
   /** RegularExpression Id. */
-  int HEX_ESCAPE = 58;
+  int PLACEHOLDER = 58;
   /** RegularExpression Id. */
-  int UNICODE = 59;
+  int TEXT_STRING = 59;
   /** RegularExpression Id. */
-  int LETTER = 60;
+  int OCTAL_ESCAPE = 60;
   /** RegularExpression Id. */
-  int DIGIT = 61;
+  int HEX_ESCAPE = 61;
   /** RegularExpression Id. */
-  int SYMBOL = 62;
+  int UNICODE = 62;
   /** RegularExpression Id. */
-  int INTEGER = 63;
+  int LETTER = 63;
   /** RegularExpression Id. */
-  int TRIANGULAR_BRACKET_L = 64;
+  int DIGIT = 64;
   /** RegularExpression Id. */
-  int TRIANGULAR_BRACKET_R = 65;
+  int SYMBOL = 65;
   /** RegularExpression Id. */
-  int SQUARE_BRACKET_L = 66;
+  int INTEGER = 66;
   /** RegularExpression Id. */
-  int SQUARE_BRACKET_R = 67;
+  int TRIANGULAR_BRACKET_L = 67;
   /** RegularExpression Id. */
-  int OPERATOR = 68;
+  int TRIANGULAR_BRACKET_R = 68;
   /** RegularExpression Id. */
-  int STAR = 69;
+  int SQUARE_BRACKET_L = 69;
   /** RegularExpression Id. */
-  int EXPONENT = 70;
+  int SQUARE_BRACKET_R = 70;
   /** RegularExpression Id. */
-  int FLOATING_POINT_LITERAL = 71;
+  int OPERATOR = 71;
   /** RegularExpression Id. */
-  int BRACE_L = 72;
+  int STAR = 72;
   /** RegularExpression Id. */
-  int BRACE_R = 73;
+  int EXPONENT = 73;
+  /** RegularExpression Id. */
+  int FLOATING_POINT_LITERAL = 74;
+  /** RegularExpression Id. */
+  int BRACE_L = 75;
+  /** RegularExpression Id. */
+  int BRACE_R = 76;
 
   /** Lexical state. */
   int DEFAULT = 0;
@@ -216,6 +222,9 @@ public interface WDLParserConstants {
     "\";\"",
     "\",\"",
     "\"?\"",
+    "<DOUBLE_QUOTED>",
+    "<SINGLE_QUOTED>",
+    "<PLACEHOLDER>",
     "<TEXT_STRING>",
     "<OCTAL_ESCAPE>",
     "<HEX_ESCAPE>",
