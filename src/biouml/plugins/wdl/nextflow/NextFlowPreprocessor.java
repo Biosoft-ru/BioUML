@@ -206,7 +206,7 @@ public class NextFlowPreprocessor
         command = processSepCommand( command, task );
         command = processBooleanCommand( command, task );
         command = processDefaultCommand( command, task );
-        command = processWDLFunctions( command, true );
+        command = processCommandFunctions( command );
         command = doubleBackslashesOutsidePlaceholders( command );
         command = procesRegexes( command );
         command = escapeSingleBuck( command );
@@ -919,6 +919,42 @@ public class NextFlowPreprocessor
         return "{" + System.lineSeparator() + text + System.lineSeparator() + "} > stdout.txt";
     }
 
+    private String processCommandFunctions(String command)
+    {
+        if( command == null )
+            return null;
+
+        StringBuilder result = new StringBuilder();
+        int index = 0;
+
+        while( index < command.length() )
+        {
+            if( !isPlaceholderStart( command, index ) )
+            {
+                result.append( command.charAt( index++ ) );
+                continue;
+            }
+
+            int end = findPlaceholderEnd( command, index );
+
+            if( end < 0 )
+            {
+                result.append( command.charAt( index++ ) );
+                continue;
+            }
+
+            String expression = command.substring( index + 2, end );
+
+            result.append( command, index, index + 2 );
+            result.append( processWDLFunctions( expression, true ) );
+            result.append( "}" );
+
+            index = end + 1;
+        }
+
+        return result.toString();
+    }
+    
     private String processWDLFunctions(String s, boolean inCommand)
     {
         if( s == null )
