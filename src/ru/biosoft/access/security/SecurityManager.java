@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Hashtable;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -66,9 +67,12 @@ public class SecurityManager
 
     private static final Map<String, Integer> guestPermissionsMap = new WeakHashMap<>();
 
-    private static SecurityProvider securityProvider = null;
+    // volatile: getPermissions() reads these outside the class monitor (fast path), so they
+    // must be safely published for the writes in initSecurityManager() to be visible to all
+    // threads.
+    private static volatile SecurityProvider securityProvider = null;
 
-    private static String adminSession = null;
+    private static volatile String adminSession = null;
 
     private static boolean isThreadPrivileged()
     {
@@ -130,60 +134,79 @@ public class SecurityManager
      * Get permissions by collection name and properties if necessary
      * @param create create guest permissions automatically if not logged in
      */
-    protected static synchronized Permission getPermissions(String dataCollectionName, boolean create)
+    protected static Permission getPermissions(String dataCollectionName, boolean create)
     {
-        if(securityProvider == null || Thread.currentThread().getName().equals("Finalizer") || isThreadPrivileged())    // Bypass security check for Finalizer
+        // Fast path: bypass the security check for privileged threads and Finalizer without
+        // taking the class monitor (the old synchronized method made every permission check a
+        // global lock, which dominated CPU time in the hot workflow initialization paths).
+        if( securityProvider == null || Thread.currentThread().getName().equals("Finalizer") || isThreadPrivileged() )    // Bypass security check for Finalizer
         {
             return PRIVILEGED_PERMISSION;
         }
         String sessionId = getSession();
-        if(adminSession != null && adminSession.equals(sessionId))
+        if( adminSession != null && adminSession.equals(sessionId) )
             return PRIVILEGED_PERMISSION;
-        long currentTime = System.currentTimeMillis();
+        if( sessionId.equals(SYSTEM_SESSION) && !create )
+            return null;
         if( !sessionId.equals(SYSTEM_SESSION) )
         {
-            UserPermissions ps = sessionToPermission.get(sessionId);
-            if( ps == null )
-            {
-                if(!create)
-                    return null;
-                ps = new UserPermissions("", "");
-                sessionToPermission.put(sessionId, ps);
-            }
-            ps.updateExpirationTime();
-            Permission permission = null;
-
-            Hashtable<String, Permission> dbToPermission = ps.getDbToPermission();
-            synchronized( dbToPermission )
-            {
-                if( dbToPermission.containsKey(dataCollectionName) )
-                {
-                    Permission p = dbToPermission.get(dataCollectionName);
-                    if( p.getExpirationTime() > currentTime )
-                    {
-                        permission = p;
-                    }
-                    else
-                    {
-                        dbToPermission.remove(dataCollectionName);
-                    }
-                }
-
-                if( permission == null )
-                {
-                    permission = authorize(dataCollectionName, ps, sessionId);
-                    dbToPermission.put(dataCollectionName, permission);
-                }
-            }
-            if(permission.getSessionId() == null || permission.getSessionId().isEmpty())
-            {
-                permission = new Permission(permission.getPermissions(), permission.getUserName(), sessionId, permission.getExpirationTime());
-            }
+            Permission permission = getUserPermission( sessionId, dataCollectionName, create );
+            if( permission != null && (permission.getSessionId() == null || permission.getSessionId().isEmpty()) )
+                return new Permission( permission.getPermissions(), permission.getUserName(), sessionId, permission.getExpirationTime() );
             return permission;
         }
-        if(!create)
-            return null;
+        return getGuestPermission( dataCollectionName );
+    }
 
+    /**
+     * Returns the cached permission unchanged so administrator authorization can compare its identity.
+     * The public permission lookup fills in a missing session ID before returning it to callers.
+     * Resolution is synchronized because it can update the shared session and per-user permission maps.
+     */
+    private static synchronized Permission getUserPermission(String sessionId, String dataCollectionName, boolean create)
+    {
+        long currentTime = System.currentTimeMillis();
+        UserPermissions ps = sessionToPermission.get(sessionId);
+        if( ps == null )
+        {
+            if(!create)
+                return null;
+            ps = new UserPermissions("", "");
+            sessionToPermission.put(sessionId, ps);
+        }
+        ps.updateExpirationTime();
+        Permission permission = null;
+
+        Hashtable<String, Permission> dbToPermission = ps.getDbToPermission();
+        synchronized( dbToPermission )
+        {
+            if( dbToPermission.containsKey(dataCollectionName) )
+            {
+                Permission p = dbToPermission.get(dataCollectionName);
+                if( p.getExpirationTime() > currentTime )
+                {
+                    permission = p;
+                }
+                else
+                {
+                    dbToPermission.remove(dataCollectionName);
+                }
+            }
+
+            if( permission == null )
+            {
+                permission = authorize(dataCollectionName, ps, sessionId);
+                dbToPermission.put(dataCollectionName, permission);
+            }
+        }
+        return permission;
+    }
+
+    // Guest (anonymous) permission resolution. Synchronized on this class to keep
+    // guestPermissionsMap access consistent with the rest of the security state.
+    private static synchronized Permission getGuestPermission(String dataCollectionName)
+    {
+        long currentTime = System.currentTimeMillis();
         Integer guestPermissions = guestPermissionsMap.get(dataCollectionName);
         if( guestPermissions == null )
         {
@@ -323,7 +346,91 @@ public class SecurityManager
         return new Permission(0, username, sessionId, currentTime + timeLimit);
     }
 
-    public static Permission commonLoginViaOtherSession( 
+    /**
+     * Re-authorize the current session's user with the stored credentials and refresh its permissions in place.
+     * Use after granting the user new permissions (e.g. a new project group) when the client cannot log in again.
+     * @return true if the permissions were reloaded
+     */
+    public static boolean reloadCurrentUserPermissions()
+    {
+        UserPermissions current = getCurrentUserPermission();
+        if( current == null || current.getUser() == null || current.getUser().isEmpty() )
+            return false;
+        try
+        {
+            UserPermissions fresh = securityProvider.reauthorize( current );
+            if( fresh == null )
+                return false;
+            current.refreshFrom( fresh );
+            // Aliased sessions can share the same UserPermissions instance.
+            sessionToPermission.forEach( (session, permissions) -> {
+                if( permissions == current )
+                    clearAdministratorScriptScope( session );
+            } );
+            return true;
+        }
+        catch( Exception e )
+        {
+            log.log( Level.WARNING, "Cannot reload permissions for " + current.getUser(), e );
+            return false;
+        }
+    }
+
+    /**
+     * Add a permission to all sessions of the given user. Use after granting a user new permissions
+     * when the change must be visible to the user's other sessions (e.g. a web UI session) without
+     * them logging in again.
+     * @param user the user name
+     * @param path the path to grant permission for
+     * @param permission the permission to grant
+     */
+    public static void addUserPermission(String user, String path, Permission permission)
+    {
+        if( user == null || user.isEmpty() || path == null || permission == null )
+            return;
+        sessionToPermission.forEach( (session, permissions) -> {
+            if( user.equalsIgnoreCase( permissions.getUser() ) )
+            {
+                permissions.getDbToPermission().put( path, permission );
+                if( "/".equals( path ) )
+                    clearAdministratorScriptScope( session );
+            }
+        } );
+    }
+
+    /**
+     * Re-resolve the permission for a path in every session of the given user, from each session's
+     * own permission snapshot (the multi-session version of {@link #invalidatePermissions(String)}).
+     * Use after {@link #addUserPermission} when the injected permission must not shadow wider rights
+     * a session already has — e.g. a server admin's "/" permission, which the provider escalates to
+     * full access during authorization, while the exact-path cache entry would be returned as is.
+     * @param user the user name
+     * @param path the path to re-resolve
+     */
+    public static void invalidatePermissionsForUser(String user, String path)
+    {
+        if( user == null || user.isEmpty() || path == null || securityProvider == null )
+            return;
+        // Aliased sessions can share the same UserPermissions instance; re-resolve once per instance.
+        Set<UserPermissions> seen = Collections.newSetFromMap( new IdentityHashMap<>() );
+        for( Map.Entry<String, UserPermissions> entry : sessionToPermission.entrySet() )
+        {
+            UserPermissions ps = entry.getValue();
+            if( !user.equalsIgnoreCase( ps.getUser() ) || !seen.add( ps ) )
+                continue;
+            Hashtable<String, Permission> dbToPermission = ps.getDbToPermission();
+            // Same lock as getUserPermission: authorize() scans the map in isRecursiveDeleteAllowed,
+            // and a concurrent request of that session adding an entry would break the iteration.
+            synchronized( dbToPermission )
+            {
+                // Empty session id: the map can be shared by aliased sessions, so no single id is
+                // right; each reading session adopts its own (see getUserPermission).
+                dbToPermission.put( path, authorize( path, ps, "" ) );
+            }
+        }
+    }
+
+    public static Permission commonLoginViaOtherSession(
          String otherSessionId, String remoteAddress, boolean bRemoveOther ) throws SecurityException
     {
         long currentTime = System.currentTimeMillis();
@@ -378,6 +485,10 @@ public class SecurityManager
             if( userPermissions != null )
             {
                 userPermissions.setDead(true);
+                sessionToPermission.forEach( (session, permissions) -> {
+                    if( permissions == userPermissions )
+                        clearAdministratorScriptScope( session );
+                } );
                 removeThreadFromSessionRecord();
                 cleanSessionToPermissionMap(System.currentTimeMillis());
             }
@@ -415,6 +526,8 @@ public class SecurityManager
                 for( String dcName : permissionsToDelete )
                 {
                     dbToPermission.remove(dcName);
+                    if( "/".equals( dcName ) )
+                        clearAdministratorScriptScope( sessionId );
                 }
                 if( dbToPermission.size() == 0 && ps.isExpired() && !threadToSession.containsValue( sessionId ) )
                 {
@@ -647,6 +760,24 @@ public class SecurityManager
     }
 
     /**
+     * Slide a session's expiration forward by {@link UserPermissions#TIMEOUT} from now — the same
+     * "user activity prolongs the session" mechanism {@code UserPermissions.updateExpirationTime()}
+     * provides, exposed for callers (e.g. the MCP OAuth bearer-token path) that observe activity
+     * without going through the normal permission-resolution entry points. A no-op if the session is
+     * unknown or the security provider is unset (test mode).
+     *
+     * @param sessionId the session to touch
+     */
+    public static void touchSessionExpiry(String sessionId)
+    {
+        if ( sessionId == null || isTestMode() || securityProvider == null )
+            return;
+        UserPermissions userPermissions = sessionToPermission.get( sessionId );
+        if ( userPermissions != null )
+            userPermissions.updateExpirationTime();
+    }
+
+    /**
      * @return true if currently logged in user is server administrator
      */
     public static boolean isAdmin()
@@ -661,6 +792,27 @@ public class SecurityManager
         {
             log.log(Level.SEVERE,  "Cannot check privileges", e );
             return false;
+        }
+    }
+
+    /** Resolve root ADMIN from the authenticated session, excluding internal privilege overrides. */
+    public static Permission getSessionAdministratorPermission()
+    {
+        String session = getSession();
+        UserPermissions user = sessionToPermission.get( session );
+        if( SYSTEM_SESSION.equals( session ) || securityProvider == null || user == null || user.isExpired() || user.isDead()
+                || user.getUser() == null || user.getUser().isEmpty() )
+            return null;
+        try
+        {
+            Permission root = getUserPermission( session, "/", false );
+            return root != null && root.isAdminAllowed() && user == sessionToPermission.get( session ) && !user.isDead()
+                    ? root : null;
+        }
+        catch( RuntimeException e )
+        {
+            log.log( Level.WARNING, "Cannot check administrator permission for the current session", e );
+            return null;
         }
     }
 
@@ -686,6 +838,13 @@ public class SecurityManager
      */
     public static void invalidatePermissions()
     {
+        // Permission changes can affect which databases are visible and which are preferred,
+        // so the cached database version list (ProjectUtils) and the cached
+        // isDatabasePreferred / matching-graph results (BioHubRegistry) must be refreshed.
+        ru.biosoft.journal.ProjectUtils.invalidateAvailableDatabaseVersions();
+        ru.biosoft.access.biohub.BioHubRegistry.invalidatePreferredDatabaseCache();
+        ru.biosoft.access.biohub.BioHubRegistry.invalidateMatchingGraphCache();
+
         //clear guest permissions map
         guestPermissionsMap.clear();
 
@@ -699,6 +858,8 @@ public class SecurityManager
             {
                 Permission permission = authorize(dbName, permissions, entry.getKey());
                 dbToPermission.put(dbName, permission);
+                if( "/".equals( dbName ) )
+                    clearAdministratorScriptScope( entry.getKey() );
             }
         }
 
@@ -726,6 +887,15 @@ public class SecurityManager
         Hashtable<String, Permission> dbToPermission = userPermissions.getDbToPermission();
         Permission permission = authorize(path, userPermissions, sessionId);
         dbToPermission.put(path, permission);
+        if( "/".equals( path ) )
+            clearAdministratorScriptScope( sessionId );
+    }
+
+    private static void clearAdministratorScriptScope(String session)
+    {
+        SessionCache cache = SessionCacheManager.getSessionCache( session );
+        if( cache != null )
+            cache.invalidateAdministratorConsoles();
     }
 
     public static boolean isProductAvailable(String productName)

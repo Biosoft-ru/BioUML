@@ -101,7 +101,8 @@ public class CycleElement extends WorkflowElement implements JobControlListener
         WorkflowElement analysis = null;
         while( map != null && ( analysis = map.getAvailableElement() ) != null )
         {
-            engine.scheduleElementExecution(analysis, this);
+            if( !engine.scheduleElementExecution(analysis, this) )
+                break;
         }
     }
 

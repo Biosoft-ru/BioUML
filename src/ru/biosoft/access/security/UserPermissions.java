@@ -40,7 +40,7 @@ public class UserPermissions
      * Indicates that session in dead state
      * which means that after all session threads are finished, it will be wiped completely.
      */
-    protected boolean dead;
+    protected volatile boolean dead;
 
     protected Hashtable<String, Permission> dbToPermission;
 
@@ -52,7 +52,7 @@ public class UserPermissions
     /**
      * Time when this permission object should be expired
      */
-    protected long expirationTime;
+    protected volatile long expirationTime;
 
     public UserPermissions(String user, String password)
     {
@@ -149,5 +149,23 @@ public class UserPermissions
     public Boolean isGroupAdmin(String projectName)
     {
         return groups.getOrDefault( projectName, false );
+    }
+
+    /**
+     * Replace products, limits, groups and cached permissions with those of a fresh authorization of the same user.
+     * Updates this object in place, so every session sharing it (e.g. an MCP OAuth session copied from a web login)
+     * sees the change.
+     */
+    public void refreshFrom(UserPermissions fresh)
+    {
+        products = fresh.products;
+        limits = fresh.limits;
+        groups = fresh.groups;
+        synchronized( dbToPermission )
+        {
+            dbToPermission.clear();
+            dbToPermission.putAll( fresh.dbToPermission );
+        }
+        updateExpirationTime();
     }
 }

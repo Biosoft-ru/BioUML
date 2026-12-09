@@ -46,6 +46,16 @@
         <property name="PLUGIN_CONFIG_DIR" value="${TOPDIR}/plugconfig" />
         <property name="DEFAULT_DATABASE_SERVER" value="localhost"/>
 
+        <!-- Language floor for the flat Ant compile. The MCP plugin depends on the MCP Java SDK,
+             a Java 17 library, so the <javac> must be able to read v61 classes; this is set to 21
+             to match the Maven build (maven.compiler.source/target=21 in pom.xml). Requires the
+             invoking JAVA_HOME to be JDK 21+ (no JDK path is hardcoded here — ant uses whatever
+             javac JAVA_HOME resolves to, the same JDK the Maven build uses). -->
+        <property name="ant_source_target" value="21" />
+
+    	 <!-- Path to IzPack libraries (not included into BioUML as of now) -->
+    	<property name="IZ_PACK_LIB" value = "C:/Program Files/IzPack/lib"/>
+
         <!-- Libraries -->
         <property name="STARTUP_JAR" value="${PLUGIN_DIR}/org.eclipse.equinox.launcher_1.4.0.v20161219-1356.jar" />
         <property name="ECLIPSE_JARS" value="${PLUGIN_DIR}/org.eclipse.core.contenttype_3.6.0.v20170207-1037.jar;${PLUGIN_DIR}/org.eclipse.core.jobs_3.9.0.v20170322-0013.jar;${PLUGIN_DIR}/org.eclipse.core.runtime_3.13.0.v20170207-1030.jar;${PLUGIN_DIR}/org.eclipse.equinox.preferences_3.7.0.v20170126-2132.jar;${PLUGIN_DIR}/org.eclipse.equinox.registry_3.7.0.v20170222-1344.jar;${PLUGIN_DIR}/org.eclipse.equinox.launcher_1.4.0.v20161219-1356.jar;${PLUGIN_DIR}/org.eclipse.equinox.common_3.9.0.v20170207-1454.jar;${PLUGIN_DIR}/org.eclipse.osgi_3.12.0.v20170512-1932.jar;${PLUGIN_DIR}/org.eclipse.update.configurator_3.3.100.v20100512.jar;${PLUGIN_DIR}/org.eclipse.equinox.app_1.3.400.v20150715-1528.jar" />
@@ -85,8 +95,8 @@
         <property name="CHIPMUNK" value="${PLUGIN_CONFIG_DIR}/biouml.plugins.chipmunk/chipmunk.jar" />
         <property name="PERFECTOSAPE" value="${PLUGIN_CONFIG_DIR}/biouml.plugins.perfectosape/perfectosape.jar" />
         <property name="SYNTAX" value="${PLUGIN_DIR}/com.Ostermiller.syntax_1.0.0/syntax.jar" />
-        <property name="CDK" value="${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-valencycheck.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-annotation.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-atomtype.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-charges.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-control.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-core.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-data.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-datadebug.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-dict.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-diff.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-extra.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-fingerprint.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-forcefield.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-formula.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-inchi.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-interfaces.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-io.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-ioformats.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-ionpot.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-io-sources.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-isomorphism.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-libiocml.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-libiomd.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-log4j.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-nonotify.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-pcore.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-pdb.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-pdbcml.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-qm.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-qsar.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-qsaratomic.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-qsarbond.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-qsarcml.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-qsarionpot.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-qsarmolecular.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-qsarprotein.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-reaction.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-render.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-sdg.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-smarts.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-smiles.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-smsd.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-standard.jar;${PLUGIN_DIR}/org.openscience.cdk_1.3.5/cdk-structgen.jar" />
-        <property name="CHEMPAINT" value="${PLUGIN_DIR}/org.openscience.jchempaint_3.1.2/cdk-jchempaint-15.jar;${PLUGIN_DIR}/org.openscience.jchempaint_3.1.2/jchempaint-3.1.2.jar" />
+        <property name="CDK" value="${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-interfaces.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-core.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-data.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-dict.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-extra.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-fingerprint.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-forcefield.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-formula-2.13.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-inchi-2.13.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-libiocml-2.13.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-ctab-2.13.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-io.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-ioformats.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-isomorphism.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-legacy.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-reaction.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-render.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-renderbasic.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-renderawt.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-sdg.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-silent.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-smarts.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-smiles.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-structgen.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-valencycheck.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-atomtype.jar;${PLUGIN_DIR}/org.openscience.cdk_2.13/cdk-standard.jar" />
+        <property name="CHEMPAINT" value="${PLUGIN_DIR}/org.openscience.jchempaint_3.4.0/jchempaint-core-3.4-SNAPSHOT.jar;${PLUGIN_DIR}/org.openscience.jchempaint_3.4.0/jchempaint-render-3.4-SNAPSHOT.jar" />
         <property name="JMOL" value="${PLUGIN_DIR}/org.openscience.jmol_12.2.4.jar" />
         <property name="JSON" value="${PLUGIN_DIR}/org.json-20170516.jar;${PLUGIN_DIR}/com.eclipsesource.json_0.9.4.jar;${PLUGIN_DIR}/jackson-core-2.11.2.jar" />
         <property name="TROVE" value="${PLUGIN_DIR}/gnu.trove_3.0.3.jar" />
@@ -100,8 +110,8 @@
         <property name="SMACK" value="${PLUGIN_DIR}/org.jivesoftware.smack_1.0.0/smack.jar;${PLUGIN_DIR}/org.jivesoftware.smack_1.0.0/smackx.jar" />
         <property name="JOBCONTROL" value="${PLUGIN_DIR}/ru.biosoft.jobcontrol-2.0.0.jar;" />
         <property name="EXCEPTION" value="${PLUGIN_DIR}/ru.biosoft.exception-1.0.0.jar;" />
-        <property name="ACCESSCORE" value="${PLUGIN_CONFIG_DIR}/ru.biosoft.access/ru.biosoft.access.core-2.0.1.jar;" />
-        <property name="ACCESSFILE" value="${PLUGIN_CONFIG_DIR}/ru.biosoft.access/ru.biosoft.access.file-2.0.1.jar;" />
+        <property name="ACCESSCORE" value="${PLUGIN_CONFIG_DIR}/ru.biosoft.access/ru.biosoft.access.core-2.0.3.jar;" />
+        <property name="ACCESSFILE" value="${PLUGIN_CONFIG_DIR}/ru.biosoft.access/ru.biosoft.access.file-2.0.3.jar;" />
         <property name="RTREE" value="${PLUGIN_DIR}/ru.biosoft.rtree-0.0.1.jar" />
         <property name="BIGBED" value="${PLUGIN_DIR}/ru.biosoft.bigbed-1.0.0.jar" />
         <property name="UTIL" value="${PLUGIN_CONFIG_DIR}/ru.biosoft.access/ru.biosoft.util-2.0.0.jar" />
@@ -109,6 +119,12 @@
     	<property name="BEAKERX_JARS" value="${PLUGIN_CONFIG_DIR}/biouml.plugins.beakerx/beakerx-kernel-base-1.0.jar" />
         <property name="DOCKER_JARS" value="${PLUGIN_CONFIG_DIR}/ru.biosoft.server.servlets/docker-java-core-3.2.13.jar;${PLUGIN_CONFIG_DIR}/ru.biosoft.server.servlets/docker-java-api-3.2.13.jar;${PLUGIN_CONFIG_DIR}/ru.biosoft.server.servlets/docker-java-transport-3.2.13.jar;${PLUGIN_CONFIG_DIR}/ru.biosoft.server.servlets/docker-java-transport-httpclient5-3.2.13.jar" />
         <property name="MINIO_JARS" value="${PLUGIN_CONFIG_DIR}/biouml.plugins.server/minio-8.0.0.jar;${PLUGIN_CONFIG_DIR}/biouml.plugins.server/okhttp-3.14.9.jar;${PLUGIN_CONFIG_DIR}/biouml.plugins.server/okio-1.17.2.jar;${PLUGIN_CONFIG_DIR}/biouml.plugins.server/simple-xml-2.7.1.jar" />
+        <!-- MCP (Model Context Protocol) SDK. The Ant flat compile has no Maven resolution, so the
+             jars the biouml.plugins.mcp source needs at compile time are staged in the bundle dir
+             and listed here. jackson-databind/core/annotations are the 2.17 line the SDK requires
+             (the repo otherwise ships 2.11.x, which lacks the JacksonFeature class databind 2.17
+             references); reactor-core/reactive-streams are transitive compile deps of the SDK. -->
+        <property name="MCP_JARS" value="${PLUGIN_CONFIG_DIR}/biouml.plugins.mcp/mcp-0.11.2.jar;${PLUGIN_CONFIG_DIR}/biouml.plugins.mcp/jackson-databind-2.17.0.jar;${PLUGIN_CONFIG_DIR}/biouml.plugins.mcp/jackson-core-2.17.0.jar;${PLUGIN_CONFIG_DIR}/biouml.plugins.mcp/jackson-annotations-2.17.0.jar;${PLUGIN_CONFIG_DIR}/biouml.plugins.mcp/reactor-core-3.7.0.jar;${PLUGIN_CONFIG_DIR}/biouml.plugins.mcp/reactive-streams-1.0.4.jar" />
                 
         <property name="JUNIT" value="${PLUGIN_DIR}/junit_3.8.1/junit.jar" />
         <property name="testui" value="swingui" />
@@ -125,7 +141,7 @@
         <!-- misc -->
 
         <!-- ROSUDA must go before CHEMPAINT as they have conflicting classes -->
-        <property name="BUILD_CLASSPATH" value=".;${ECLIPSE_JARS};${COMMON};${APACHE_HTTP};${FILE_UPLOAD};${JSR305};${RHINO};${JMAIL};${LOG4J};${DOTEBEANS};${JFREECHART};${CROMWELL};${JLIBSEDML};${HTSJDK};${ROSUDA};${GRAPH};${JGRAPH};${JGRAPHADDONS};${BATIK};${JAMA};${JTAR};${JDBM};${SYNTAX};${CDK};${CHEMPAINT};${JMOL};${LUCENE};${TOMCAT};${MYSQL_JAR};${OWLAPI};${CERN};${JSON};${TROVE};${VELOCITY};${MATH};${GUROBI};${GROOVY};${GLPK};${SABIO};${POI};${CHIPMUNK};${PERFECTOSAPE};${FTPCLIENT};${JERICHO};${SMACK};${JUNIT};${JSOUP};${YAML};${BCEL_JAR};${JOL_JAR};${STREAMEX};${GRAPHICSPLUGIN};${JOBCONTROL};${EXCEPTION};${ACCESSCORE};${ACCESSFILE};${RTREE};${BIGBED};${UTIL};${JADE};${PHYSICELL};${JUPYTER_BASE_KERNEL};${DOCKER_JARS};${MINIO_JARS};${PHYSICELL_JARS};${SBOL};${BEAKERX_JARS};${JAVASTRAW}" />
+        <property name="BUILD_CLASSPATH" value=".;${ECLIPSE_JARS};${COMMON};${APACHE_HTTP};${FILE_UPLOAD};${JSR305};${RHINO};${JMAIL};${LOG4J};${DOTEBEANS};${JFREECHART};${CROMWELL};${JLIBSEDML};${HTSJDK};${ROSUDA};${GRAPH};${JGRAPH};${JGRAPHADDONS};${BATIK};${JAMA};${JTAR};${JDBM};${SYNTAX};${CDK};${CHEMPAINT};${JMOL};${LUCENE};${TOMCAT};${MYSQL_JAR};${OWLAPI};${CERN};${JSON};${TROVE};${VELOCITY};${MATH};${GUROBI};${GROOVY};${GLPK};${SABIO};${POI};${CHIPMUNK};${PERFECTOSAPE};${FTPCLIENT};${JERICHO};${SMACK};${JUNIT};${JSOUP};${YAML};${BCEL_JAR};${JOL_JAR};${STREAMEX};${GRAPHICSPLUGIN};${JOBCONTROL};${EXCEPTION};${ACCESSCORE};${ACCESSFILE};${RTREE};${BIGBED};${UTIL};${JADE};${PHYSICELL};${JUPYTER_BASE_KERNEL};${DOCKER_JARS};${MINIO_JARS};${PHYSICELL_JARS};${SBOL};${BEAKERX_JARS};${JAVASTRAW};${MCP_JARS}" />
         <property name="RUN_CLASSPATH" value=".;${OUTDIR};${DOTEBEANS};${ACCESSCORE};${ACCESSFILE};${BELOGGER};${COMMON};${APACHE_HTTP};${FILE_UPLOAD};${JSR305};${LOG4J};${RHINO};${JMAIL};${JFREECHART};${CROMWELL};${JLIBSEDML};${HTSJDK};${GRAPH};${JGRAPH};${JGRAPHADDONS};${JAMA};${ROSUDA};${JTAR};${JDBM};${BATIK};${SYNTAX};${CDK};${CHEMPAINT};${JMOL};${LUCENE};${TOMCAT};${MYSQL_JAR};${OWLAPI};${JSON};${TROVE};${VELOCITY};${MATH};${GUROBI};${GROOVY};${GLPK};${SABIO};${POI};${FTPCLIENT};${CHIPMUNK};${PERFECTOSAPE};${JERICHO};${SMACK};${CERN};${JUNIT};${JSOUP};${YAML};${JOL_JAR};${STREAMEX};${GRAPHICSPLUGIN};${JOBCONTROL};${EXCEPTION};${RTREE};${BIGBED};${UTIL};${JADE};${PHYSICELL};${JUPYTER_BASE_KERNEL};${DOCKER_JARS};${MINIO_JARS};${SBOL};${JAVASTRAW}" />
 
         <property name="WORKBENCH" value="${PLUGIN_DIR}/ru.biosoft.workbench_${VERSION}" />
@@ -216,6 +232,10 @@
     <target name="compile" depends="main">
         <echo message="Compiling BioUML Library..." />
         <javac srcdir="${SRCDIR}" destdir="${OUTDIR}" classpath="${BUILD_CLASSPATH}" debug="on" deprecation="off" optimize="off" includeantruntime="false"  encoding="UTF-8"  nowarn="on">
+            <compilerarg value="-source"/>
+            <compilerarg value="${ant_source_target}"/>
+            <compilerarg value="-target"/>
+            <compilerarg value="${ant_source_target}"/>
             <include name="**/*.java" />
 	    <exclude name="**/_test/*.java" />
 	    <exclude name="**/target/**" />
@@ -324,6 +344,7 @@
         plugin.lucene,
         plugin.helpgen,
         plugin.server,
+        plugin.servermonitor,
         plugin.tomcat,
         plugin.biosoft.math,
         plugin.cellml,
@@ -402,7 +423,8 @@
         plugin.virtualcell,
         plugin.users,
         plugin.sbol,
-    	plugin.wdl"
+    	plugin.wdl,
+        plugin.mcp"
             />
 
     <target name="plugin.workbench" depends="compile">
@@ -942,7 +964,15 @@
     <target name="plugin.node" depends="compile">
         <create.plugin plugin="biouml.plugins.node" source="biouml/plugins/node"/>
     </target>
-    
+
+    <target name="plugin.servermonitor" depends="compile">
+        <create.plugin plugin="biouml.plugins.servermonitor" source="biouml/plugins/servermonitor"/>
+    </target>
+
+    <target name="plugin.mcp" depends="compile">
+        <create.plugin plugin="biouml.plugins.mcp" source="biouml/plugins/mcp"/>
+    </target>
+
     <target name="plugin.perfectosape" depends="local_settings,compile">
         <create.plugin plugin="biouml.plugins.perfectosape" source="biouml/plugins/perfectosape"/>
     </target>
@@ -1119,7 +1149,17 @@
             </else>
         </if>
 
-        <copy file="${TOPDIR}/preferences_server.xml" tofile="${SERVER_PATH}/preferences.xml" />
+        <!-- preferences.xml is the server's own configuration (launchers, threadsNumber, server links, ...):
+             the template only starts a new server. A plain copy replaced it whenever the template was newer. -->
+        <if>
+            <available file="${SERVER_PATH}/preferences.xml" />
+            <then>
+                <echo message="Keeping ${SERVER_PATH}/preferences.xml (preferences_server.xml is only copied to a new server)." />
+            </then>
+            <else>
+                <copy file="${TOPDIR}/preferences_server.xml" tofile="${SERVER_PATH}/preferences.xml" />
+            </else>
+        </if>
 
         <copy file="${TOPDIR}/biouml.policy" tofile="${SERVER_PATH}/biouml.policy" />
 
@@ -1262,6 +1302,40 @@
             </else>
         </if>
     </target>
+
+    <!-- =================================================================== -->
+    <!-- Generates BioUML Installer                                          -->
+    <!-- =================================================================== -->
+
+    <target name="installer" depends="plugin.all">
+        <property name="INSTALLER_DIR" location="${TOPDIR}/installer(IzPack)"/>
+        <copy file="${INSTALLER_DIR}/install.xml" todir="${OUTDIR}">
+            <filterchain>
+                <tokenfilter>
+                    <replacestring from="$PUBLIC_VERSION$" to="${PUBLIC_VERSION}" />
+                    <replacestring from="$VERSION$" to="${VERSION}" />
+                </tokenfilter>
+            </filterchain>
+        </copy>
+
+        <taskdef name="IzPack" classname="com.izforge.izpack.ant.IzPackTask">
+            <classpath>
+            <fileset dir="${IZ_PACK_LIB}">
+                    <include name="izpack-ant-*.jar"/>
+                    <include name="izpack-compiler-*.jar"/>
+                    <include name="izpack-core-*.jar"/>
+                    <include name="izpack-api-*.jar"/>
+                    <include name="izpack-util-*.jar"/>
+		        <include name="*.jar"/>
+	       </fileset>
+	       </classpath>
+        </taskdef>
+        <IzPack input="${OUTDIR}/install.xml"
+                output="${INSTALLER_DIR}/BioUML-${PUBLIC_VERSION}-install.jar"
+                installerType="standard"
+                basedir="${INSTALLER_DIR}"
+                IzPackDir="${INSTALLER_DIR}"/>
+     </target>
 
     <!-- =================================================================== -->
     <!-- Compiles and run regression tests                                   -->

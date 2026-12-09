@@ -48,6 +48,7 @@ export.json
 saveas.json
 copyFolder.json
 setOmicsType.json
+setSpecies.json
 removeElement.json
 renameProject.json
 removeProject.json

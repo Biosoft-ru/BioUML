@@ -73,56 +73,51 @@ public class JScriptContext
 
     private static final SecurityController securityController = new PolicySecurityController();
 
-    //private static ThreadLocal<Context> context = new ThreadLocal<>();
-
-    private static ThreadLocal<Context> context = new ThreadLocal<Context>() {
-        @Override
-        public void remove() {
-            Context cx = get();
-            if (cx != null) {
-                try {
-                    // Exit the context if it's currently entered
-                    if (Context.getCurrentContext() == cx) {
-                        Context.exit();
-                    }
-                } catch (Exception e) {
-                    log.log(Level.WARNING, "Error exiting context during cleanup", e);
-                }
-            }
-            super.remove();
-        }
-        
-        @Override
-        protected Context initialValue() {
-            return null; // Will be set explicitly when needed
-        }
-    };
+    private static final ThreadLocal<Context> context = new ThreadLocal<>();
 
     public static Context getContext()
+    {
+        return ScriptClassShutter.runRestricted( JScriptContext::getRestrictedContext );
+    }
+
+    private static Context getRestrictedContext()
     {
         Context threadContext = context.get();
         if( threadContext == null )
         {
             threadContext = Context.enter();
-            threadContext.setApplicationClassLoader(ClassLoading.getClassLoader());
+            // Publish the entered context for extension initialization that calls getContext() again.
+            context.set( threadContext );
             try
             {
-                threadContext.setSecurityController(securityController);
+                ScriptClassShutter.install( threadContext );
+                threadContext.setApplicationClassLoader( ClassLoading.getClassLoader() );
+                try
+                {
+                    threadContext.setSecurityController( securityController );
+                }
+                catch( SecurityException e )
+                {
+                    // A Rhino context may already have a security controller.
+                }
+                ImporterTopLevel threadScope = getScope();
+                threadScope.initStandardObjects( threadContext, false );
+                ensureExtensionsLoaded( threadContext );
             }
-            catch( Exception e )
+            catch( RuntimeException | Error e )
             {
+                scope.remove();
+                context.remove();
+                // Release the entry acquired above, including when Rhino reused a caller's context.
+                Context.exit();
+                throw e;
             }
-            ImporterTopLevel scope = getScope();
-            scope.initStandardObjects(threadContext, false);
-            JScriptVisiblePlugin jsPlugin = JScriptVisiblePlugin.getInstance();
-            if( jsPlugin != null )
-                loadExtensions(jsPlugin, threadContext, scope);
-            context.set(threadContext);
         }
 
         if( Context.getCurrentContext() == null )
         {
             threadContext = Context.enter();
+            ScriptClassShutter.install( threadContext );
             try
             {
                 threadContext.setSecurityController(securityController);
@@ -133,7 +128,23 @@ public class JScriptContext
             //context.initStandardObjects(getScope());
         }
 
+        ensureExtensionsLoaded( threadContext );
         return threadContext;
+    }
+
+    private static void ensureExtensionsLoaded(Context threadContext)
+    {
+        // A thread can create its Rhino scope before the JavaScript plugin starts.
+        JScriptVisiblePlugin plugin = JScriptVisiblePlugin.getInstance();
+        if( plugin != null )
+        {
+            ImporterTopLevel threadScope = getScope();
+            if( threadScope.getAssociatedValue(EXTENSIONS_LOADED) == null )
+            {
+                threadScope.associateValue(EXTENSIONS_LOADED, Boolean.TRUE);
+                loadExtensions(plugin, threadContext, threadScope);
+            }
+        }
     }
 
     public static void setContext( Context ctx )
@@ -161,12 +172,12 @@ public class JScriptContext
 
     public static String evaluateString(String expr)
     {
-        return evaluateString(getContext(), getScope(), expr, "", null);
+        return evaluateString( expr, null );
     }
 
     public static String evaluateString(String expr, ScriptEnvironment environment)
     {
-        return evaluateString(getContext(), getScope(), expr, "", environment);
+        return ScriptClassShutter.runRestricted( () -> evaluateString( getContext(), getScope(), expr, "", environment ) );
     }
 
     public static String evaluateString(Context context, ScriptableObject scope, String expr, ScriptEnvironment environment)
@@ -178,21 +189,24 @@ public class JScriptContext
     {
         private Object result;
         private final Context context;
-        private final Scriptable scope;
+        private final ScriptableObject scope;
         private final Script script;
+        private final boolean administrator;
 
-        public SandboxRunnable(Context context, Scriptable scope, Script script)
+        public SandboxRunnable(Context context, ScriptableObject scope, Script script, boolean administrator)
         {
             this.context = context;
             this.scope = scope;
             this.script = script;
+            this.administrator = administrator;
         }
 
         @Override
         public void run()
         {
             //log.info( "JavaScript ClassLoader: " + script.getClass().getClassLoader() );
-            result = script.exec(context, scope);
+            result = ScriptClassShutter.withAdminAccess( administrator ? scope : null,
+                    () -> script.exec( context, scope ) );
         }
 
         public Object getResult()
@@ -204,6 +218,18 @@ public class JScriptContext
     private static final PerThreadStream threadOutStream = new PerThreadStream( System.out ), threadErrStream = new PerThreadStream( System.err );
 
     public static String evaluateString(Context context, ScriptableObject scope, String expr, String name, ScriptEnvironment environment)
+    {
+        return evaluateJob( context, scope, expr, name, environment, false );
+    }
+
+    static String evaluateJob(Context context, ScriptableObject scope, String expr, String name,
+            ScriptEnvironment environment, boolean administrator)
+    {
+        return ScriptClassShutter.runRestricted( () -> evaluate( context, scope, expr, name, environment, administrator ) );
+    }
+
+    private static String evaluate(Context context, ScriptableObject scope, String expr, String name,
+            ScriptEnvironment environment, boolean administrator)
     {
         //execute preprocessors
         expr = PreprocessorRegistry.preprocessors().foldLeft( expr, (code, prep) -> prep.preprocess( code ) );
@@ -236,7 +262,7 @@ public class JScriptContext
             try
             {
                 Script script = context.compileString(expr, name, 1, null);
-                SandboxRunnable runnable = new SandboxRunnable(context, scope, script);
+                SandboxRunnable runnable = new SandboxRunnable(context, scope, script, administrator);
                 BiosoftSecurityManager.runInSandbox(runnable);
                 result = runnable.getResult();
 
@@ -400,11 +426,10 @@ public class JScriptContext
 
     public static Object evaluateReader(Reader in, String sourceName, int lineno, Object securityDomain)
     {
-        Context cx = getContext();
         Object result = Context.getUndefinedValue();
         try
         {
-            result = cx.evaluateReader( getScope(), in, sourceName, lineno, securityDomain );
+            result = ScriptClassShutter.runRestricted( () -> getContext().evaluateReader( getScope(), in, sourceName, lineno, securityDomain ) );
         }
         catch( WrappedException we )
         {
@@ -544,7 +569,10 @@ public class JScriptContext
 
     public static void loadExtensions(JScriptVisiblePlugin help)
     {
-        loadExtensions( help, getContext(), getScope() );
+        Context context = getContext();
+        ImporterTopLevel threadScope = getScope();
+        threadScope.associateValue(EXTENSIONS_LOADED, Boolean.TRUE);
+        loadExtensions(help, context, threadScope);
     }
 
     public static void loadExtensions(JScriptVisiblePlugin help, Context context, ScriptableObject scope)
@@ -552,6 +580,8 @@ public class JScriptContext
         loadFunctionExtensions("ru.biosoft.plugins.javascript.function", help.getFunctions(), context, scope);
         loadHostObjectExtensions("ru.biosoft.plugins.javascript.hostObject", help.getHostObjects(), context, scope);
     }
+
+    private static final Object EXTENSIONS_LOADED = new Object();
 
     /**
      * Load all executable extensions for the specified extension point.
@@ -709,6 +739,7 @@ public class JScriptContext
             c = ClassLoading.loadClass( className, element.getNamespaceIdentifier() );
 
             Object host = c.newInstance();
+            ScriptClassShutter.allowHostObjectClass( c );
             if( host instanceof JSEnvironmentProvider )
             {
                 ( (JSEnvironmentProvider)host ).setScopeObject(scope);

@@ -58,6 +58,12 @@ public class AnalysisElement extends WorkflowElement
     @Override
     public void startElementExecution(JobControlListener listener)
     {
+        startElementExecution(listener, () -> true);
+    }
+
+    @Override
+    void startElementExecution(JobControlListener listener, java.util.function.BooleanSupplier canStart)
+    {
         setPreparedness(0);
 
         try
@@ -139,7 +145,7 @@ public class AnalysisElement extends WorkflowElement
         jobControl.addListener(listener);
         if( skipCompleted )
             jobControl.setRecoverMode( true );
-        jobControl.run();
+        jobControl.runWorkflowStep(canStart);
     }
 
     private boolean isCompleteFailed()

@@ -51,13 +51,59 @@ public class RemoteSecurityProvider implements SecurityProvider
     protected String serverName;
     protected String biostoreLink;
     protected BiostoreConnector biostore;
+    private AnalysisQuotaClient analysisQuotaClient;
+    private boolean analysisQuotaConfigurationError;
 
     @Override
     public void init(Properties properties)
     {
+        String previousServerName = serverName;
+        String previousLink = biostoreLink;
+        AnalysisQuotaClient previousClient = analysisQuotaClient;
         serverName = properties.getProperty(PROVIDER_SERVER_NAME_PROPERTY);
         biostoreLink = properties.getProperty(PROVIDER_SERVER_LINK_PROPERTY);
         biostore = new BiostoreConnector(biostoreLink+"/permission", serverName);
+        String secret = properties.getProperty("serverSecret");
+        analysisQuotaClient = null;
+        analysisQuotaConfigurationError = false;
+        if( secret == null || secret.isBlank() )
+        {
+            log.info("Analysis quotas are disabled because serverSecret is not configured");
+            return;
+        }
+        try
+        {
+            java.net.URI uri = java.net.URI.create(biostoreLink == null ? "" : biostoreLink);
+            if( "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null
+                    && uri.getRawUserInfo() == null && uri.getRawQuery() == null && uri.getRawFragment() == null
+                    && serverName != null && !serverName.isBlank() )
+            {
+                if( previousClient != null && serverName.equals(previousServerName) && biostoreLink.equals(previousLink) )
+                {
+                    previousClient.updateSecret(secret);
+                    analysisQuotaClient = previousClient;
+                }
+                else
+                    analysisQuotaClient = new AnalysisQuotaClient(biostore, secret);
+                return;
+            }
+        }
+        catch( IllegalArgumentException ignored )
+        {
+            // Report the configuration error without logging the configured URL.
+        }
+        analysisQuotaConfigurationError = true;
+        log.severe("Analysis quotas require an HTTPS securityProviderLink and securityProviderServer when serverSecret is configured");
+    }
+
+    public boolean hasAnalysisQuotaConfigurationError()
+    {
+        return analysisQuotaConfigurationError;
+    }
+
+    public AnalysisQuotaClient getAnalysisQuotaClient()
+    {
+        return analysisQuotaClient;
     }
 
     @Override
@@ -69,6 +115,42 @@ public class RemoteSecurityProvider implements SecurityProvider
     public BiostoreConnector getConnector()
     {
         return biostore;
+    }
+
+    private static final class TokenPermissions extends UserPermissions
+    {
+        private final String loginToken;
+
+        TokenPermissions(String user, String[] products, Map<String, Long> limits, Map<String, Boolean> groups, String loginToken)
+        {
+            super(user, null, products, limits, groups);
+            this.loginToken = loginToken;
+        }
+    }
+
+    @Override
+    public UserPermissions reauthorize(UserPermissions permissions)
+    {
+        if( permissions instanceof TokenPermissions tokenPermissions )
+            return authorize(permissions.getUser(), null, null, tokenPermissions.loginToken);
+        return SecurityProvider.super.reauthorize(permissions);
+    }
+
+    /** Obtain a BioStore login token from a verified password login. */
+    public String issueSessionRenewalToken(String username, String password, String remoteAddress)
+    {
+        if( username.isEmpty() || username.indexOf('$') >= 0 || password == null || password.isEmpty()
+                || password.startsWith(":token:") )
+            return null;
+        Map<String, String> parameters = new HashMap<>();
+        parameters.put("username", username);
+        parameters.put("password", password);
+        if( remoteAddress != null && !remoteAddress.isEmpty() )
+            parameters.put("ip", remoteAddress);
+        JsonObject response = biostore.askServer(username, "login", parameters);
+        if( !TYPE_OK.equals(response.getString(ATTR_TYPE, "")) )
+            throw new SecurityException("BioStore denied session renewal authorization");
+        return response.getString("jwtoken", null);
     }
 
     @Override
@@ -103,7 +185,11 @@ public class RemoteSecurityProvider implements SecurityProvider
             if( status.equals(TYPE_OK) )
             {
                 String[] products = getProducts(response).toArray(String[]::new);
-                result = new UserPermissions( targetUser, password, products, getLimits( response ), getGroups( response ) );
+                Map<String, Long> limits = getLimits(response);
+                Map<String, Boolean> groups = getGroups(response);
+                result = jwToken != null && password == null
+                        ? new TokenPermissions(targetUser, products, limits, groups, jwToken)
+                        : new UserPermissions(targetUser, password, products, limits, groups);
                 initPermissions(result, response);
             }
             else
@@ -111,12 +197,8 @@ public class RemoteSecurityProvider implements SecurityProvider
                 if( response.get(ATTR_MESSAGE) != null )
                 {
                     String msg = response.get(ATTR_MESSAGE).asString();
-                    String unameStr = username;
-                    if( msg.indexOf( "Incorrect email or password" ) >= 0 )
-                    {
-                        unameStr += "/" + password;
-                    } 
-                    log.log( Level.SEVERE, "While authorizing " + unameStr + " ("+remoteAddress+"): " + msg );
+                    // Never log the password, even on failed logins.
+                    log.log( Level.SEVERE, "While authorizing " + username + " ("+remoteAddress+"): " + msg );
                     throw new SecurityException( msg );
                 } 
                 else
@@ -339,8 +421,22 @@ public class RemoteSecurityProvider implements SecurityProvider
     public Map<String, Object> getUserInfo(String username, String password)
     {
         Map<String, String> parameters = new HashMap<>();
-        parameters.put( "username", username );
-        parameters.put( "password", password );
+        parameters.put("username", username);
+        if( password != null )
+            parameters.put("password", password);
+        return getUserInfo(username, parameters);
+    }
+
+    @Override
+    public Map<String, Object> getUserInfo(UserPermissions permissions)
+    {
+        if( permissions instanceof TokenPermissions tokenPermissions )
+            return getUserInfo(permissions.getUser(), Map.of("jwtoken", tokenPermissions.loginToken));
+        return SecurityProvider.super.getUserInfo(permissions);
+    }
+
+    private Map<String, Object> getUserInfo(String username, Map<String, String> parameters)
+    {
         JsonObject response = biostore.askServer(username, "getUser", parameters);
         try
         {
@@ -526,7 +622,6 @@ public class RemoteSecurityProvider implements SecurityProvider
             parameters.put( "username", username );
             parameters.put( "password", password );
         }
-        log.info( "Removing project with BioStore, params = " + parameters );
         JsonObject response = biostore.askServer( username, "removeProject", parameters );
         try
         {

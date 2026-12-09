@@ -10,6 +10,7 @@ import com.developmentontheedge.beans.annot.PropertyName;
 
 import biouml.model.Diagram;
 import biouml.plugins.research.workflow.engine.WorkflowEngine;
+import biouml.plugins.research.workflow.engine.WorkflowQuotaSource;
 import biouml.plugins.research.workflow.items.WorkflowItemFactory;
 import one.util.streamex.StreamEx;
 import ru.biosoft.access.core.DataCollection;
@@ -18,6 +19,7 @@ import ru.biosoft.analysiscore.AbstractAnalysisParameters;
 import ru.biosoft.analysiscore.AnalysisJobControl;
 import ru.biosoft.analysiscore.AnalysisMethod;
 import ru.biosoft.analysiscore.AnalysisMethodSupport;
+import ru.biosoft.analysiscore.WorkflowQuota;
 import ru.biosoft.exception.ExceptionRegistry;
 import ru.biosoft.exception.LoggedException;
 import ru.biosoft.jobcontrol.FunctionJobControl;
@@ -38,10 +40,12 @@ public class RunWorkflowAnalysis extends AnalysisMethodSupport<RunWorkflowAnalys
     @Override
     public Object justAnalyzeAndPut() throws Exception
     {
-        FunctionJobControl adapter = new WorkflowEngineAdapter( jobControl );
+        SubWorkflowJobControl control = (SubWorkflowJobControl)jobControl;
+        long generation = control.currentGeneration();
+        FunctionJobControl adapter = new WorkflowEngineAdapter( control );
         WorkflowEngine engine = createWorkflowEngine( parameters.getWorkflow(), parameters.getWorkflowProperties(),
                 parameters.isIgnoreFail(), parameters.isSkipCompleted(), log, adapter );
-        engine.start();
+        control.startChild(engine, generation);
         return new Object[] {};
     }
 
@@ -59,13 +63,19 @@ public class RunWorkflowAnalysis extends AnalysisMethodSupport<RunWorkflowAnalys
         return workflowEngine;
     }
 
-    public static class WorkflowEngineAdapter extends FunctionJobControl
+    public static class WorkflowEngineAdapter extends FunctionJobControl implements WorkflowQuotaSource
     {
-        private AnalysisJobControl primary;
+        private final AnalysisJobControl primary;
         public WorkflowEngineAdapter(AnalysisJobControl primaryJobControl)
         {
             super( null );
             this.primary = primaryJobControl;
+        }
+
+        @Override
+        public WorkflowQuota getWorkflowQuota()
+        {
+            return primary.getWorkflowQuota();
         }
 
         @Override
@@ -114,6 +124,77 @@ public class RunWorkflowAnalysis extends AnalysisMethodSupport<RunWorkflowAnalys
 
     public class SubWorkflowJobControl extends AnalysisJobControl
     {
+        private final Object lifecycle = new Object();
+        private WorkflowEngine child;
+        private long generation;
+
+        private long currentGeneration()
+        {
+            synchronized( lifecycle )
+            {
+                return generation;
+            }
+        }
+
+        void startChild(WorkflowEngine engine, long expectedGeneration)
+        {
+            engine.start(lifecycle, () -> {
+                if( getStatus() == TERMINATED_BY_REQUEST )
+                {
+                    // With no attached child, there is no engine adapter to finish this job.
+                    end();
+                    return false;
+                }
+                if( generation != expectedGeneration )
+                    return false;
+                child = engine;
+                return getStatus() != PAUSED;
+            });
+        }
+
+        @Override
+        public void terminate()
+        {
+            WorkflowEngine engine;
+            synchronized( lifecycle )
+            {
+                generation++;
+                super.terminate();
+                engine = child;
+                child = null;
+            }
+            if( engine != null )
+                engine.stop();
+        }
+
+        @Override
+        public void pause()
+        {
+            synchronized( lifecycle )
+            {
+                if( getStatus() != RUNNING )
+                    return;
+                super.pause();
+                if( child != null )
+                    child.pause();
+            }
+        }
+
+        @Override
+        public void resume()
+        {
+            WorkflowEngine engine;
+            synchronized( lifecycle )
+            {
+                if( getStatus() != PAUSED )
+                    return;
+                super.resume();
+                engine = child;
+            }
+            if( engine != null )
+                engine.resume(lifecycle, () -> child == engine && getStatus() == RUNNING);
+        }
+
         public SubWorkflowJobControl()
         {
             super( RunWorkflowAnalysis.this );

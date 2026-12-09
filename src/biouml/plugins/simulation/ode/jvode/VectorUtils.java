@@ -6,6 +6,12 @@ import one.util.streamex.DoubleStreamEx;
 
 public class VectorUtils
 {
+    /*
+     * Keep the elementwise loops in this class as plain scalar loops. HotSpot C2
+     * auto-vectorizes them (SuperWord); hand-unrolling defeats that and measured
+     * several times slower on JDK 21 (see the revert of PR #39, PR #44). Benchmark
+     * any change to these loops with JMH before merging.
+     */
 
     private VectorUtils()
     {
@@ -18,6 +24,8 @@ public class VectorUtils
     public static void linearSum(double a, double[] x, double b, double[] y, double[] z)
     {
         int n = x.length;
+        // Called from predictZ, getDky, doNewtonIteration every step. Left scalar
+        // on purpose: C2 auto-vectorizes this; a hand-unroll is several times slower.
         for( int i = 0; i < n; i++ )
             z[i] = ( a * x[i] ) + ( b * y[i] );
     }
@@ -364,10 +372,9 @@ public class VectorUtils
     public static void linearSum(double[] x, double[] y, double[] z)
     {
         int n = x.length;
+        // Scalar on purpose: C2 auto-vectorizes this; a hand-unroll is several times slower.
         for( int i = 0; i < n; i++ )
-        {
             z[i] = x[i] + y[i];
-        }
     }
 
     /**
@@ -489,10 +496,9 @@ public class VectorUtils
     public static void add(double[] x, double[] z)
     {
         int n = x.length;
+        // Scalar on purpose: C2 auto-vectorizes this; a hand-unroll is several times slower.
         for( int i = 0; i < n; i++ )
-        {
             z[i] += x[i];
-        }
     }
 
 

@@ -45,4 +45,20 @@ public class GlobalDatabaseManager
         String dbUrl = properties.getProperty(SqlDataCollection.JDBC_URL_PROPERTY);
         return dbUrl.substring(0, dbUrl.lastIndexOf('/'));
     }
+
+    /**
+     * Get user name used to connect to the base database
+     */
+    public static String getCurrentDBUser()
+    {
+        return properties.getProperty(SqlDataCollection.JDBC_USER_PROPERTY);
+    }
+
+    /**
+     * Get password used to connect to the base database
+     */
+    public static String getCurrentDBPassword()
+    {
+        return properties.getProperty(SqlDataCollection.JDBC_PASSWORD_PROPERTY);
+    }
 }
