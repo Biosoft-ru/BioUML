@@ -315,6 +315,11 @@ public class ZipFileImporter implements DataElementImporter
             super(ImporterProperties.class);
         }
 
+        public ImporterPropertiesBeanInfo(Class<? extends ImporterProperties> beanClass)
+        {
+            super( beanClass );
+        }
+
         @Override
         protected void initProperties() throws Exception
         {
