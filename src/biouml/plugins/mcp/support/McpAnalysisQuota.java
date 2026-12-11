@@ -49,6 +49,11 @@ final class McpAnalysisQuota
             return null;
         String user = McpRequestContext.getAuthenticatedUser();
         AnalysisQuotaClient.Quota quota = status ? client.getQuotaForStatus(user) : client.getQuota(user);
+        return exhausted(quota);
+    }
+
+    static McpEnvelope exhausted(AnalysisQuotaClient.Quota quota)
+    {
         if( quota == null || quota.unlimited() || !quota.exhausted() )
             return null;
 

@@ -102,9 +102,7 @@ public class JScriptContext
                 }
                 ImporterTopLevel threadScope = getScope();
                 threadScope.initStandardObjects( threadContext, false );
-                JScriptVisiblePlugin plugin = JScriptVisiblePlugin.getInstance();
-                if( plugin != null )
-                    loadExtensions( plugin, threadContext, threadScope );
+                ensureExtensionsLoaded( threadContext );
             }
             catch( RuntimeException | Error e )
             {
@@ -130,7 +128,23 @@ public class JScriptContext
             //context.initStandardObjects(getScope());
         }
 
+        ensureExtensionsLoaded( threadContext );
         return threadContext;
+    }
+
+    private static void ensureExtensionsLoaded(Context threadContext)
+    {
+        // A thread can create its Rhino scope before the JavaScript plugin starts.
+        JScriptVisiblePlugin plugin = JScriptVisiblePlugin.getInstance();
+        if( plugin != null )
+        {
+            ImporterTopLevel threadScope = getScope();
+            if( threadScope.getAssociatedValue(EXTENSIONS_LOADED) == null )
+            {
+                threadScope.associateValue(EXTENSIONS_LOADED, Boolean.TRUE);
+                loadExtensions(plugin, threadContext, threadScope);
+            }
+        }
     }
 
     public static void setContext( Context ctx )
@@ -555,7 +569,10 @@ public class JScriptContext
 
     public static void loadExtensions(JScriptVisiblePlugin help)
     {
-        loadExtensions( help, getContext(), getScope() );
+        Context context = getContext();
+        ImporterTopLevel threadScope = getScope();
+        threadScope.associateValue(EXTENSIONS_LOADED, Boolean.TRUE);
+        loadExtensions(help, context, threadScope);
     }
 
     public static void loadExtensions(JScriptVisiblePlugin help, Context context, ScriptableObject scope)
@@ -563,6 +580,8 @@ public class JScriptContext
         loadFunctionExtensions("ru.biosoft.plugins.javascript.function", help.getFunctions(), context, scope);
         loadHostObjectExtensions("ru.biosoft.plugins.javascript.hostObject", help.getHostObjects(), context, scope);
     }
+
+    private static final Object EXTENSIONS_LOADED = new Object();
 
     /**
      * Load all executable extensions for the specified extension point.

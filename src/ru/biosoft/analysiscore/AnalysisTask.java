@@ -17,7 +17,16 @@ import ru.biosoft.util.TextUtil2;
  */
 public class AnalysisTask extends JobControlTask
 {
-    private AnalysisMethod analysis;
+    private final AnalysisMethod analysis;
+    private WorkflowQuota workflowQuota;
+
+    public void setWorkflowQuota(WorkflowQuota quota)
+    {
+        workflowQuota = quota;
+        AnalysisJobControl control = analysis.getJobControl();
+        if( control != null )
+            control.setWorkflowQuota(quota);
+    }
 
     public AnalysisTask(AnalysisMethod analysis)
     {
@@ -91,7 +100,10 @@ public class AnalysisTask extends JobControlTask
                 return;
             }
         }
-        super.doRun();
+        if( workflowQuota == null )
+            super.doRun();
+        else
+            workflowQuota.runAnalysis(super::doRun);
     }
 
     private void emulateFailure(Throwable ex)

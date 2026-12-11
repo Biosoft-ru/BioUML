@@ -5,8 +5,13 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import ru.biosoft.access.security.biostore.AnalysisQuotaClient;
+import ru.biosoft.analysiscore.AnalysisTask;
+import ru.biosoft.analysiscore.WorkflowQuota;
 import ru.biosoft.jobcontrol.JobControl;
 import ru.biosoft.jobcontrol.JobControlEvent;
 import ru.biosoft.jobcontrol.JobControlListenerAdapter;
@@ -14,6 +19,9 @@ import ru.biosoft.jobcontrol.JobControlListenerAdapter;
 final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCloseable
 {
     static final String METERED = "mcpAnalysisUsageMetered";
+    static final String WORKFLOW_QUOTA = "mcpWorkflowQuota";
+
+    private static final Logger LOG = Logger.getLogger(McpAnalysisUsage.class.getName());
 
     private static final ScheduledThreadPoolExecutor REPORTER = new ScheduledThreadPoolExecutor(2, runnable -> {
         Thread thread = new Thread(runnable, "mcp-analysis-usage");
@@ -44,6 +52,8 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
     private long elapsedNanos;
     private long startedAt;
     private boolean running;
+    private boolean jobPaused;
+    private QuotaGate workflowQuota;
     private boolean closed;
     private boolean sending;
     private long retryAtNanos;
@@ -64,6 +74,120 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
         if( usage.reporter != null )
             task.setTransient(METERED, Boolean.TRUE);
         return usage;
+    }
+
+    WorkflowQuota enableWorkflowQuota(ru.biosoft.tasks.TaskInfo task)
+    {
+        AnalysisQuotaClient client = McpAnalysisQuota.client();
+        if( reporter == null || client == null )
+            return null;
+        QuotaGate gate = createWorkflowQuota(() -> client.getQuotaForStatus(user));
+        task.setTransient(WORKFLOW_QUOTA, gate);
+        if( task.getTask() instanceof AnalysisTask analysis )
+            analysis.setWorkflowQuota(gate);
+        return gate;
+    }
+
+    QuotaGate createWorkflowQuota(Supplier<AnalysisQuotaClient.Quota> lookup)
+    {
+        workflowQuota = new QuotaGate(lookup);
+        return workflowQuota;
+    }
+
+    final class QuotaGate extends WorkflowQuota
+    {
+        private final Supplier<AnalysisQuotaClient.Quota> lookup;
+        private volatile AnalysisQuotaClient.Quota exhausted;
+        private volatile boolean waiting;
+        private volatile boolean attached;
+
+        QuotaGate(Supplier<AnalysisQuotaClient.Quota> lookup)
+        {
+            this.lookup = lookup;
+        }
+
+        @Override
+        public boolean allowsSteps()
+        {
+            attached = true;
+            return exhausted == null;
+        }
+
+        @Override
+        public boolean awaitSteps() throws InterruptedException
+        {
+            synchronized( McpAnalysisUsage.this )
+            {
+                while( !closed && exhausted != null )
+                    McpAnalysisUsage.this.wait();
+                return !closed;
+            }
+        }
+
+        @Override
+        public void setWaiting(boolean waiting)
+        {
+            synchronized( McpAnalysisUsage.this )
+            {
+                this.waiting = waiting;
+                if( waiting )
+                {
+                    pause();
+                    REPORTER.execute(McpAnalysisUsage.this::report);
+                }
+                else if( !jobPaused )
+                    start();
+            }
+        }
+
+        boolean isWaiting()
+        {
+            return waiting;
+        }
+
+        AnalysisQuotaClient.Quota exhaustedQuota()
+        {
+            return exhausted;
+        }
+
+        void refresh()
+        {
+            if( !attached )
+                return;
+            AnalysisQuotaClient.Quota quota = lookup.get();
+            // Once suspended, resume only on an explicit result from BioStore.
+            if( quota != null )
+            {
+                synchronized( McpAnalysisUsage.this )
+                {
+                    if( closed )
+                        return;
+                    exhausted = !quota.unlimited() && quota.exhausted() ? quota : null;
+                    McpAnalysisUsage.this.notifyAll();
+                }
+            }
+        }
+    }
+
+    void tick()
+    {
+        try
+        {
+            report();
+        }
+        catch( RuntimeException e )
+        {
+            LOG.log(Level.WARNING, "Analysis usage reporting failed: {0}", e.getClass().getSimpleName());
+        }
+        try
+        {
+            if( workflowQuota != null )
+                workflowQuota.refresh();
+        }
+        catch( RuntimeException e )
+        {
+            LOG.log(Level.WARNING, "Workflow quota refresh failed: {0}", e.getClass().getSimpleName());
+        }
     }
 
     McpAnalysisUsage(UsageReporter reporter, String user, JobControl job)
@@ -87,12 +211,12 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
 
     private synchronized void start()
     {
-        if( closed || running )
+        if( closed || running || jobPaused || ( workflowQuota != null && workflowQuota.isWaiting() ) )
             return;
         running = true;
         startedAt = nanoTime.getAsLong();
         if( timer == null )
-            timer = REPORTER.scheduleWithFixedDelay(this::report, 60, 60, TimeUnit.SECONDS);
+            timer = REPORTER.scheduleWithFixedDelay(this::tick, 60, 60, TimeUnit.SECONDS);
     }
 
     private synchronized void pause()
@@ -111,14 +235,16 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
     }
 
     @Override
-    public void jobResumed(JobControlEvent event)
+    public synchronized void jobResumed(JobControlEvent event)
     {
+        jobPaused = false;
         start();
     }
 
     @Override
-    public void jobPaused(JobControlEvent event)
+    public synchronized void jobPaused(JobControlEvent event)
     {
+        jobPaused = true;
         pause();
     }
 
@@ -138,6 +264,9 @@ final class McpAnalysisUsage extends JobControlListenerAdapter implements AutoCl
             if( closed || reporter == null )
                 return;
             closed = true;
+            if( workflowQuota != null )
+                workflowQuota.waiting = false;
+            notifyAll();
             pause();
             attached = job;
             job = null;

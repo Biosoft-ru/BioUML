@@ -539,7 +539,22 @@ workflow, simulation, script, brain generation and background diagram-action
 launches. It measures elapsed running time in whole seconds. A quota lookup
 failure due to an unavailable service allows execution. Explicit credential
 rejection blocks launches. A depleted quota blocks new jobs and includes the
-purchase URL when BioStore supplies it. Started jobs may finish. Pending usage
-reports retry with backoff in the running process and can be lost on restart. Workflow
-metering follows the workflow job state. If an already running step cannot
-be interrupted, execution that continues after pause or cancellation is not metered.
+purchase links when BioStore supplies them.
+
+For asynchronous MCP launches that use the BioUML workflow engine, confirmed quota
+exhaustion stops admission of new workflow steps. Queued steps wait for quota, and
+already running steps, including nested workflows, finish normally. After they finish, MCP task status reports
+`paused` with `pauseReason: analysis_quota` and the purchase links, and the meter
+stops counting time. BioStore is checked about once per minute. A confirmed positive
+balance resumes the same workflow with its completed steps intact. This check uses
+the usage-reporting pool and adds up to one quota lookup per active workflow per
+reporting interval. Use `pauseReason` from task status to identify a quota pause.
+Task list reflects the underlying job control, which stays running during this
+scheduler pause. A temporary
+BioStore failure cannot release a workflow already waiting for quota. Because usage
+is reported periodically and admitted steps finish, usage can exceed the balance.
+Waiting workflow state is kept in memory and does not survive a server restart.
+
+Other started jobs may finish. Pending usage reports retry with backoff in the
+running process and can be lost on restart. If a running step cannot be interrupted
+when a user manually pauses or cancels a task, that subsequent work is not metered.

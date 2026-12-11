@@ -21,7 +21,7 @@ import ru.biosoft.plugins.VisiblePlugin;
  */
 public class JScriptVisiblePlugin extends VisiblePlugin<DataCollection>
 {
-    static JScriptVisiblePlugin instance;
+    private static volatile JScriptVisiblePlugin instance;
     public static JScriptVisiblePlugin getInstance()
     {
         return instance;
