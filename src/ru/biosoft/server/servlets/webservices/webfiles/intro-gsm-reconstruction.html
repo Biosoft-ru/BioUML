@@ -33,7 +33,7 @@
 
 <div id="gsm-reconstruction-intro">
   <h1>GSM reconstruction pipeline</h1>
-  <p class="gsm-lead">Выберите отдельный инструмент или полный пайплайн. Откроется Run WDL analysis с выбранной WDL; выходную папку и входные данные можно указать в форме анализа.</p>
+  <p class="gsm-lead">Выберите отдельный инструмент или полный пайплайн. Откроется анализ с выбранной WDL; выходную папку и входные данные можно указать в форме анализа.</p>
 
   <div class="gsm-columns">
     <section class="gsm-column" aria-labelledby="gsm-isolated-title" data-wdl-group="Isolated_instruments">
@@ -77,7 +77,8 @@
   $(function () {
     var root = $("#gsm-reconstruction-intro");
     var status = root.find(".gsm-status");
-    var analysisPath = "analyses/Methods/Workflow utils/Run WDL analysis";
+    var diagramAnalysisPath = "analyses/Methods/Workflow utils/Run WDL analysis";
+    var scriptAnalysisPath = "analyses/Methods/Workflow utils/Run WDL analysis with Cromwell";
     var wdlRoot = "data/Collaboration/Demo/Data/GSM_reconstruction_pipeline/";
 
     root.on("click", "a[data-wdl]", function (event) {
@@ -86,11 +87,21 @@
       var link = $(this);
       var group = link.closest("section").attr("data-wdl-group");
       var wdlPath = wdlRoot + group + "/" + link.attr("data-wdl");
+      var wdlClass = typeof getElementClass === "function" ? getElementClass(wdlPath) : null;
+      var analysisPath;
+      if (typeof instanceOf === "function" && instanceOf(wdlClass, "biouml.plugins.wdl.analysis.WDLScript")) {
+        analysisPath = scriptAnalysisPath;
+      } else if (typeof instanceOf === "function" && instanceOf(wdlClass, "biouml.model.Diagram")) {
+        analysisPath = diagramAnalysisPath;
+      } else {
+        status.text("WDL недоступна или имеет неподдерживаемый тип: " + wdlPath);
+        return;
+      }
       var attempt = 0;
-      status.text("Открываем Run WDL analysis…");
+      status.text("Открываем анализ WDL…");
 
       if (typeof openDocument !== "function" || !openDocument(analysisPath, true)) {
-        status.text("Не удалось открыть Run WDL analysis. Проверьте доступ к анализу.");
+        status.text("Не удалось открыть анализ WDL. Проверьте доступ к анализу.");
         return;
       }
 
