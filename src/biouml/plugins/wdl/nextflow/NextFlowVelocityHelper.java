@@ -295,9 +295,6 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
                 else
                     result = "wdlNull()";
             }
-            else if( result.startsWith( "[" ) && result.endsWith( "]" ) )
-                result = result.substring( 1, result.length() - 1 );
-
             if( isInsideCycle( call ) )//TODO: probably move to preproccessing
             {
                 Set<String> cycleVariables = StreamEx.of( WorkflowUtil.getParentCycles( call ) )
@@ -317,13 +314,6 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
                 result = getExpression( input );
             if( result == null || result.isEmpty() )
                 result = "wdlNull()";
-            if( result.startsWith( "[" ) && result.endsWith( "]" ) && !result.equals( "[]" ) )
-                result = result.substring( 1, result.length() - 1 );
-            
-            if (result.equals( "" ))
-            {
-                System.out.println(  );
-            }
             return result;
         }
     }
