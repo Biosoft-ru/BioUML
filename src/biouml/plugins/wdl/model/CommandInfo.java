@@ -18,10 +18,10 @@ public class CommandInfo
         
     }
     
-    public CommandInfo(String script, String type)
+    public CommandInfo(String script, String wdlType)
     {
         this.script = script;
-        this.type = type;
+        this.wdlType = wdlType;
     }
     public String getScript()
     {
