@@ -2874,7 +2874,7 @@ if (jjtc001) {
         jj_la1[92] = jj_gen;
         break label_70;
       }
-      sepEol();
+      jj_consume_token(EOL);
     }
 inExecEngineValue = true;
     expression();
@@ -8004,7 +8004,7 @@ if (jjtc000) {
 	 for (int i = 0; i < jj_2_rtns.length; i++) jj_2_rtns[i] = new JJCalls();
   }
 
-  protected Token jj_consume_token(int kind) throws ParseException {
+  private Token jj_consume_token(int kind) throws ParseException {
 	 Token oldToken;
 	 if ((oldToken = token).next != null) token = token.next;
 	 else token = token.next = token_source.getNextToken();
