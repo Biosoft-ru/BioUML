@@ -19,9 +19,17 @@ public class AstKeyValue extends SimpleNode
     @Override
     public String toString()
     {
-        return keyName+getChildren()[0].toString()+getChildren()[1].toString();
-    }
+        StringBuilder sb = new StringBuilder();
 
+        if( keyName != null )
+            sb.append( keyName );
+
+        for( Node child : children )
+            sb.append( child.toString() );
+
+        return sb.toString();
+    }
+    
     public void setKey(String key)
     {
         this.keyName = key;
@@ -29,7 +37,10 @@ public class AstKeyValue extends SimpleNode
     
     public String getKey()
     {
-        return keyName;
+        if( keyName != null )
+            return keyName;
+
+        return getChildren()[0].toString();
     }
 }
 /* JavaCC - OriginalChecksum=2b68d3f529afbcfd2ea6a9a82af67f0d (do not edit this line) */

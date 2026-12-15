@@ -408,6 +408,7 @@ public class DiagramGenerator
         WorkflowUtil.setCommandType( c, task.getCommand().getType() );
         WorkflowUtil.setCommand( c, task.getCommand().getScript() );
         WorkflowUtil.setRuntime( c, task.getRuntime() );
+        WorkflowUtil.setWDLCommandType( c, task.getCommand().getWdlType() );
         c.setTitle( name );
         c.setNotificationEnabled( false );
         c.setShapeSize( new Dimension( 200, 0 ) );

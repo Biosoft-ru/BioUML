@@ -1334,5 +1334,20 @@ public class WorkflowUtil
         }
         return false;
     }
-   
+    
+    public static String getWDLCommandType(Compartment task)
+    {
+        Object val = task.getAttributes().getValue( WDLConstants.WDL_COMMAND_TYPE_ATTR );
+        if (val instanceof String)
+            return (String)val;
+        else if (val == null)
+            return WDLConstants.ARROW_COMMAND_TYPE; 
+        else
+            return "ERROR";
+    }
+    
+    public static void setWDLCommandType(Compartment task, String type)
+    {
+        task.getAttributes().add( new DynamicProperty(  WDLConstants.WDL_COMMAND_TYPE_ATTR, String.class, type ) );
+    }
 }

@@ -27,16 +27,33 @@ public class AstRuntime extends SimpleNode
     public Map<String, String> getValues()
     {
         Map<String, String> result = new HashMap<>();
+
         for( int i = 0; i < jjtGetNumChildren(); i++ )
         {
-            Node child = jjtGetChild( i );
-            if( child instanceof AstRegularFormulaElement && ( (AstRegularFormulaElement)child ).firstToken.toString().equals( ":" ) )
+            Node child = jjtGetChild(i);
+
+            if( child instanceof AstRegularFormulaElement
+                    && ((AstRegularFormulaElement)child).firstToken.toString().equals(":") )
             {
-                String key = jjtGetChild( i - 1 ).toString();
-                String value = jjtGetChild( i + 1 ).toString();
-                result.put( key, value );
+                int left = i - 1;
+                int right = i + 1;
+
+                while( left >= 0 && jjtGetChild(left) instanceof AstEOL )
+                    left--;
+
+                while( right < jjtGetNumChildren() && jjtGetChild(right) instanceof AstEOL )
+                    right++;
+
+                if( left < 0 || right >= jjtGetNumChildren() )
+                    throw new IllegalStateException("Invalid runtime attribute");
+
+                String key = jjtGetChild(left).toString();
+                String value = jjtGetChild(right).toString();
+
+                result.put(key, value);
             }
         }
+
         return result;
     }
 }

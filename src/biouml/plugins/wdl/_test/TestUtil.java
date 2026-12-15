@@ -8,11 +8,14 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.io.StringWriter;
 import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import javax.swing.JFrame;
 import javax.swing.JPanel;
@@ -187,7 +190,8 @@ public class TestUtil
             while( ( line = input.readLine() ) != null )
             {
                 System.out.println( line );
-                if( line.startsWith( "ERROR" ) /**|| line.startsWith( "WARN" )**/ || line.startsWith( "Missing" ) )
+                if( line.startsWith( "ERROR" ) /**|| line.startsWith( "WARN" )**/
+                        || line.startsWith( "Missing" ) )
                 {
                     errors.add( line );
                 }
@@ -372,4 +376,76 @@ public class TestUtil
 
         return r.getError();
     }
+
+    private static final Pattern IMPORT_PATTERN =
+            Pattern.compile("^\\s*import\\s+\"([^\"]+)\"");
+    
+    /**
+     * Returns all imported files (recursively) without parsing this wdl
+     */
+    public static List<Path> getDependecies(Path path)
+    {
+        List<Path> result = new ArrayList<Path>();
+        try
+        {
+            List<String> strings = ApplicationUtils.readAsList( path.toFile() );
+            for( String str : strings )
+            {
+                Matcher matcher = IMPORT_PATTERN.matcher( str );
+
+                if( matcher.find() )
+                {
+                    String depPath = matcher.group( 1 ).replace( '\\', '/' );
+
+                    if( depPath.contains( "://" ) )
+                        continue;
+
+                    Path dep = path.getParent().resolve( depPath ).normalize();
+
+                    result.add( dep );
+                    result.addAll( getDependecies( dep ) );
+                }
+            }
+        }
+        catch( IOException e )
+        {
+            // TODO Auto-generated catch block
+            e.printStackTrace();
+        }
+        return result;
+    }
 }
+//            List<String> strings = ApplicationUtils.readAsList( path.toFile() );
+//
+//            for( String str : strings )
+//            {
+//                if( str.startsWith( "import \"" ) )
+//                {
+//                    if( str.contains( "://" ) )
+//                    {
+//                        continue;
+//                    }
+//                    
+//                    String depPath = str.substring( str.indexOf( "\"" ) );
+//                    depPath = depPath.substring( depPath.lastIndexOf( "/" ) );
+//                    if( depPath.contains( " as" ) )
+//                        depPath = depPath.substring( 0, depPath.lastIndexOf( " as " ) );
+//
+//                    depPath = depPath.replace( "\"", "" );
+//
+//                    Path filePath = Path.of( depPath );
+//                    Path dep = path.getParent().resolve( filePath );
+//                    result.add( dep );
+//                    result.addAll( getDependecies( dep ) );
+//                }
+//            }
+//        }
+//        catch( IOException e )
+//        {
+//            // TODO Auto-generated catch block
+//            e.printStackTrace();
+//        }
+//
+//        return result;
+//    }
+//}

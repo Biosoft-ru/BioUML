@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Map.Entry;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -92,6 +93,10 @@ public class NextFlowPreprocessor
                 if( expression != null && !expression.isEmpty() )
                 {
                     String name = WorkflowUtil.getName( input );
+                    if (name.contains( "," ))
+                    {
+                        System.out.println( "" );
+                    }
                     WorkflowUtil.addBeforeCommand( task,
                             new ExpressionInfo( WorkflowUtil.getType( input ), name, "getDefault(" + name + ", " + expression + ")" ) );
                 }
@@ -104,6 +109,9 @@ public class NextFlowPreprocessor
                 hasStdout = hasStdout || processStdout( output );
                 hasStdErr = hasStdErr || processStderr( output );
             }
+            processRuntime(task);
+            processHints( task );
+            processRequirementss( task );
             processCommand( task, hasStdout, hasStdErr );
             processBeforeCommand( diagram, task );
         }
@@ -123,7 +131,7 @@ public class NextFlowPreprocessor
             else
                 variables = getVariables( WorkflowUtil.getEnclosingdWorkflow( node ) );
             expression = processSep( expression, node );
-            expression = processExpression( expression, diagram, variables );
+            expression = processExpression( expression, variables );
             WorkflowUtil.setExpression( node, expression );
 
 
@@ -133,17 +141,67 @@ public class NextFlowPreprocessor
                 AstExpression ast = new ExpressionParser().parseExpression( defaultValue );
                 defaultValue = new WDLNextflowFormatter().format( ast );
                 defaultValue = processSep( defaultValue, node );
-                defaultValue = processExpression( defaultValue, diagram, variables );
+                defaultValue = processExpression( defaultValue, variables );
                 WorkflowUtil.setDefaultValue( node, defaultValue );
             }
         }
         return result;
     }
+    
+    private void processRuntime(Compartment task) throws ParseException
+    {
+        Map<String, String> runtime = WorkflowUtil.getRuntime( task );
+        if( runtime == null )
+            return;
+        for( Entry<String, String> e: runtime.entrySet())
+        {
+           String value = e.getValue();
+           String newValue = convertExpression( value, null, task );
+           runtime.put( e.getKey(), newValue );
+        }
+        WorkflowUtil.setRuntime( task, runtime );
+    }
+    
+    private void processHints(Compartment task) throws ParseException
+    {
+        Map<String, String> hints = WorkflowUtil.getHints( task );
+        if (hints == null)
+            return;
+        for (Entry<String, String> e: hints.entrySet())
+        {
+           String value = e.getValue();
+           String newValue = convertExpression( value, null, task );
+           hints.put( e.getKey(), newValue );
+        }
+        WorkflowUtil.setHints( task, hints );
+    }
+    
+    private void processRequirementss(Compartment task) throws ParseException
+    {
+        Map<String, String> requirements = WorkflowUtil.getRequirements( task );
+        if (requirements == null)
+            return;
+        for (Entry<String, String> e: requirements.entrySet())
+        {
+           String value = e.getValue();
+           String newValue = convertExpression( value, null, task );
+           requirements.put( e.getKey(), newValue );
+        }
+        WorkflowUtil.setRequirements( task, requirements );
+    }
 
     private void processCommand(Compartment task, boolean hasStdout, boolean hasStdErr)
     {
         String command = WorkflowUtil.getCommand( task );
-        ConversionResult converted = processIf( command );
+        if( command == null )
+            return;
+
+        // Normalize source WDL placeholders before any command transformations.
+        if( command.contains( "${" ) )
+            command = normalizeCommand( command, usesDollarPlaceholders( task ) );
+
+        ConversionResult converted = processComplexPlaceholders( command, getVariables( task ).keySet(), false );
+
         for( ExpressionInfo dec : converted.declarations )
             WorkflowUtil.addBeforeCommand( task, dec );
 
@@ -158,13 +216,94 @@ public class NextFlowPreprocessor
         command = processSepCommand( command, task );
         command = processBooleanCommand( command, task );
         command = processDefaultCommand( command, task );
-        command = processWDLFunctions( command, true );
-        command = doubleBackslashesOutsidePlaceholders( command );
-        command = procesRegexes( command );
-        command = escapeSingleBuck( command );
-        command = processVariables( command, getVariables( task ), true );
+        command = processCommandFunctions( command );
+        command = formatCommand( command, getVariables( task ) );
         command = removeEscape( command );
         WorkflowUtil.setCommand( task, command );
+    }
+
+    // Adapt only this method if WorkflowUtil uses other command-type values.
+    private static boolean usesDollarPlaceholders(Compartment task)
+    {
+        String type = String.valueOf( WorkflowUtil.getWDLCommandType( task ) ).trim();
+        if( WDLConstants.BRACKET_COMMAND_TYPE.equals( type ) )
+            return true;
+        if( WDLConstants.ARROW_COMMAND_TYPE.equals( type )  )
+            return false;
+
+        throw new IllegalArgumentException( "Unknown WDL command type: " + type + " (task: " + task.getName() + ")" );
+    }
+
+    // Internal representation: only ~{...} denotes a WDL placeholder.
+    private static String normalizeCommand(String command, boolean dollarPlaceholders)
+    {
+        if( !dollarPlaceholders || command == null )
+            return command;
+
+        StringBuilder result = new StringBuilder();
+        int index = 0;
+        while( index < command.length() )
+        {
+            if( isWdlPlaceholderStart( command, index ) || isUnescapedPlaceholderStart( command, index, '$' ) )
+            {
+                int end = findPlaceholderEnd( command, index );
+                if( end < 0 )
+                    throw new IllegalArgumentException( "Unclosed WDL placeholder at position " + index );
+
+                result.append( "~{" ).append( command, index + 2, end + 1 );
+                index = end + 1;
+                continue;
+            }
+            result.append( command.charAt( index++ ) );
+        }
+        return result.toString();
+    }
+
+    private static boolean isWdlPlaceholderStart(String text, int index)
+    {
+        return isUnescapedPlaceholderStart( text, index, '~' );
+    }
+
+    private static boolean isUnescapedPlaceholderStart(String text, int index, char prefix)
+    {
+        if( index < 0 || index + 1 >= text.length() || text.charAt( index ) != prefix || text.charAt( index + 1 ) != '{' )
+            return false;
+
+        int backslashes = 0;
+        for( int i = index - 1; i >= 0 && text.charAt( i ) == '\\'; i-- )
+            backslashes++;
+        return backslashes % 2 == 0;
+    }
+
+    // Escape literal command text for a Groovy triple-double-quoted string.
+    // WDL placeholders become Groovy interpolations only at this final step.
+    private static String formatCommand(String command, Map<String, String> variables)
+    {
+        StringBuilder result = new StringBuilder();
+        int index = 0;
+        while( index < command.length() )
+        {
+            if( isWdlPlaceholderStart( command, index ) )
+            {
+                int end = findPlaceholderEnd( command, index );
+                if( end < 0 )
+                    throw new IllegalArgumentException( "Unclosed WDL placeholder at position " + index );
+
+                String expression = command.substring( index + 2, end ).trim();
+                result.append( "${" ).append( expression ).append( "}" );
+                if( "Directory".equals( variables.get( expression ) ) )
+                    result.append( "/" );
+
+                index = end + 1;
+                continue;
+            }
+
+            char c = command.charAt( index++ );
+            if( c == '$' || c == '\\' || c == '"' )
+                result.append( '\\' );
+            result.append( c );
+        }
+        return result.toString();
     }
 
     private void processBeforeCommand(Diagram diagram, Compartment task) throws Exception
@@ -174,12 +313,27 @@ public class NextFlowPreprocessor
         {
             for( ExpressionInfo info : (ExpressionInfo[])beforeCommand )
             {
-                AstExpression ast = new ExpressionParser().parseExpression( info.getExpression() );
-                String expression = new WDLNextflowFormatter().format( ast );
-                expression = processExpression( expression, diagram, getVariables( task ) );
+                String expression = info.getExpression();
+                if (expression == null)
+                    expression = "null";
+                AstExpression ast = new ExpressionParser().parseExpression( expression );
+                expression = new WDLNextflowFormatter().format( ast );
+                expression = processExpression( expression, getVariables( task ) );
                 info.setExpression( expression );
             }
         }
+    }
+    
+    
+    private String convertExpression(String expression, Diagram diagram, Compartment task) throws ParseException
+    {
+        if( expression == null || expression.isEmpty() )
+            return expression;
+
+        AstExpression ast = new ExpressionParser().parseExpression( expression );
+        expression = new WDLNextflowFormatter().format( ast );
+
+        return processExpression( expression, getVariables( task ) );
     }
 
     private boolean processStdout(Node output) throws ParseException
@@ -264,6 +418,7 @@ public class NextFlowPreprocessor
             {
                 String name = getSepName( sep );
                 expression = expression.replace( "\"" + sep + "\"", "stringify_wdl(" + name + ")" );
+                expression = expression.replace( "\'" + sep + "\'", "stringify_wdl(" + name + ")" );
             }
             else
             {
@@ -299,27 +454,92 @@ public class NextFlowPreprocessor
         return expression;
     }
 
+//    private String processSepCommand2(String command, Compartment task)
+//    {
+//        Set<String> seps = findSeps( command );
+//        Set<String> newNames = new HashSet<>();
+//        for( String sep : seps )
+//        {
+//            String name = getSepName( sep );
+//            String del = getSepDelimiter( sep );
+//            String newName = name + "_joined";
+//            int i = 1;
+//            while( newNames.contains( newName ) )
+//            {
+//                newName = name + "_joined_" + i;
+//                i++;
+//            }
+//            ExpressionInfo dec = new ExpressionInfo( "String", newName, "sep_wdl ( '" + del.replace( "'", "\\'" ) + "', " + name + ")" );
+//            WorkflowUtil.addBeforeCommand( task, dec );
+//            command = command.replace( sep, "~{" + newName + "}" );
+//            newNames.add( newName );
+//        }
+//        return command;
+//    }
+    
     private String processSepCommand(String command, Compartment task)
     {
-        Set<String> seps = findSeps( command );
-        Set<String> newNames = new HashSet<>();
-        for( String sep : seps )
+        Pattern pattern = Pattern.compile( "^\\s*sep\\s*=\\s*(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')\\s+(.+)$", Pattern.DOTALL );
+
+        Set<String> newNames = new HashSet<>( getVariables( task ).keySet() );
+
+        StringBuilder result = new StringBuilder();
+        int index = 0;
+
+        while( index < command.length() )
         {
-            String name = getSepName( sep );
-            String del = getSepDelimiter( sep );
-            String newName = name + "_joined";
-            int i = 1;
-            while( newNames.contains( newName ) )
+            if( !isWdlPlaceholderStart( command, index ) )
             {
-                newName = name + "_joined_" + i;
-                i++;
+                result.append( command.charAt( index++ ) );
+                continue;
             }
-            ExpressionInfo dec = new ExpressionInfo( "String", newName, "sep_wdl ( '" + del.replace( "'", "\\'" ) + "', " + name + ")" );
+
+            int end = findPlaceholderEnd( command, index );
+
+            if( end < 0 )
+            {
+                result.append( command.charAt( index++ ) );
+                continue;
+            }
+
+            String content = command.substring( index + 2, end );
+            Matcher matcher = pattern.matcher( content );
+
+            if( !matcher.matches() )
+            {
+                result.append( command, index, end + 1 );
+                index = end + 1;
+                continue;
+            }
+
+            String delimiter = matcher.group( 1 );
+            String expression = matcher.group( 2 ).trim();
+
+            if( expression.matches( "(?s)^(default|true|false|sep)\\s*=.*" ) )
+            {
+                result.append( command, index, end + 1 );
+                index = end + 1;
+                continue;
+            }
+
+            String baseName = expression.matches( "[a-zA-Z_][a-zA-Z0-9_]*" ) ? expression + "_joined" : "sep_joined";
+
+            String newName = baseName;
+            int i = 1;
+
+            while( !newNames.add( newName ) )
+                newName = baseName + "_" + i++;
+
+            ExpressionInfo dec = new ExpressionInfo( "String", newName, "sep_wdl(" + delimiter + ", " + expression + ")" );
+
             WorkflowUtil.addBeforeCommand( task, dec );
-            command = command.replace( sep, "~{" + newName + "}" );
-            newNames.add( newName );
+
+            result.append( "~{" ).append( newName ).append( "}" );
+
+            index = end + 1;
         }
-        return command;
+
+        return result.toString();
     }
 
     private String processBooleanCommand(String command, Compartment task)
@@ -332,6 +552,9 @@ public class NextFlowPreprocessor
         int index = 1;
         while( matcher.find() )
         {
+            if( !isWdlPlaceholderStart( command, matcher.start() ) )
+                continue;
+
             String trueValue = matcher.group( 1 );
             String falseValue = matcher.group( 2 );
             String condition = matcher.group( 3 ).trim();
@@ -347,20 +570,82 @@ public class NextFlowPreprocessor
 
     private String processDefaultCommand(String command, Compartment task)
     {
-        Pattern pattern = Pattern.compile( "~\\{\\s*default\\s*=\\s*(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')" + "\\s+([^}]+)\\}" );
+        String quoted = "(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')";
+        String number = "[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?";
+        String value = "(?:" + quoted + "|" + number + "|true|false)";
+        String optionNames = "default|sep|true|false";
+        Pattern pattern = Pattern.compile( "~\\{\\s*((?:(?:" + optionNames + ")\\s*=\\s*" + value + "\\s+)+)([^}]+)\\}" );
+        Pattern optionPattern = Pattern.compile( "(" + optionNames + ")\\s*=\\s*(" + value + ")" );
+
         Matcher matcher = pattern.matcher( command );
+
         StringBuffer result = new StringBuffer();
+
         int index = 1;
+
         while( matcher.find() )
         {
-            String defaultValue = matcher.group( 1 );
+            if( !isWdlPlaceholderStart( command, matcher.start() ) )
+                continue;
+
+            String defaultValue = null;
+            String delimiter = null;
+            String trueValue = null;
+            String falseValue = null;
+
             String expression = matcher.group( 2 ).trim();
+
+            Matcher options = optionPattern.matcher( matcher.group( 1 ) );
+
+            while( options.find() )
+            {
+                switch( options.group( 1 ) )
+                {
+                    case "default":
+                        defaultValue = options.group( 2 );
+                        break;
+                    case "sep":
+                        delimiter = options.group( 2 );
+                        break;
+                    case "true":
+                        trueValue = options.group( 2 );
+                        break;
+                    case "false":
+                        falseValue = options.group( 2 );
+                        break;
+                }
+            }
+
+            if( defaultValue == null )
+                continue;
+
             String newName = "default_command_" + index++;
-            ExpressionInfo dec = new ExpressionInfo( "String", newName, "select_first_wdl([" + expression + ", " + defaultValue + "])" );
+
+            String newExpression;
+
+            if( delimiter != null )
+            {
+                newExpression = "defined_wdl(" + expression + ") ? sep_wdl(" + delimiter + ", " + expression + ") : " + defaultValue;
+            }
+            else if( trueValue != null && falseValue != null )
+            {
+                newExpression = "defined_wdl(" + expression + ") ? ((" + expression + ") ? " + trueValue + " : " + falseValue + ") : "
+                        + defaultValue;
+            }
+            else
+            {
+                newExpression = "select_first_wdl([" + expression + ", " + defaultValue + "])";
+            }
+
+            ExpressionInfo dec = new ExpressionInfo( "String", newName, newExpression );
+
             WorkflowUtil.addBeforeCommand( task, dec );
+
             matcher.appendReplacement( result, Matcher.quoteReplacement( "~{" + newName + "}" ) );
         }
+
         matcher.appendTail( result );
+
         return result.toString();
     }
 
@@ -382,9 +667,10 @@ public class NextFlowPreprocessor
         return variables;
     }
 
-    private String processExpression(String expression, Diagram diagram, Map<String, String> variables)
+    private String processExpression(String expression, Map<String, String> variables)
     {
         expression = removeGlobs( expression );
+        expression = normalizeWdlRegexBackslashes( expression );
         expression = processWDLFunctions( expression, false );
         expression = procesRegexes( expression );
         expression = processVariables( expression, variables, false );
@@ -519,7 +805,7 @@ public class NextFlowPreprocessor
         for( Compartment conditional : diagram.recursiveStream().select( Compartment.class )
                 .filter( c -> WorkflowUtil.isConditional( c ) ) )
         {
-            if( WorkflowUtil.isInCycle( conditional ) )
+            if( WorkflowUtil.isInCycle( conditional ) || ConditionalProcessor.isChannelCondition( conditional ))
                 continue;
             for( Node node : conditional.getNodes() )
             {
@@ -730,6 +1016,42 @@ public class NextFlowPreprocessor
         return "{" + System.lineSeparator() + text + System.lineSeparator() + "} > stdout.txt";
     }
 
+    private String processCommandFunctions(String command)
+    {
+        if( command == null )
+            return null;
+
+        StringBuilder result = new StringBuilder();
+        int index = 0;
+
+        while( index < command.length() )
+        {
+            if( !isWdlPlaceholderStart( command, index ) )
+            {
+                result.append( command.charAt( index++ ) );
+                continue;
+            }
+
+            int end = findPlaceholderEnd( command, index );
+
+            if( end < 0 )
+            {
+                result.append( command.charAt( index++ ) );
+                continue;
+            }
+
+            String expression = command.substring( index + 2, end );
+
+            result.append( command, index, index + 2 );
+            result.append( processWDLFunctions( expression, true ) );
+            result.append( "}" );
+
+            index = end + 1;
+        }
+
+        return result.toString();
+    }
+    
     private String processWDLFunctions(String s, boolean inCommand)
     {
         if( s == null )
@@ -898,7 +1220,7 @@ public class NextFlowPreprocessor
                 String expression = WorkflowUtil.getExpression( output );
                 AstExpression astExpression = new ExpressionParser().parseExpression( expression );
                 expression = new WDLNextflowFormatter().format( astExpression );
-                expression = "cp ${" + expression + "} " + WorkflowUtil.getName( output );
+                expression = "cp ~{" + expression + "} " + WorkflowUtil.getName( output );
                 String command = WorkflowUtil.getCommand( c );
                 if( command.isEmpty() )
                     command = expression;
@@ -1370,7 +1692,7 @@ public class NextFlowPreprocessor
 
     private void processArrays(Diagram result) throws ParseException
     {
-        for( Node output : result.recursiveStream().select( Node.class ).filter( n -> WorkflowUtil.isExpression( n ) ) )
+        for( Node output : result.recursiveStream().select( Node.class ).filter( n -> WorkflowUtil.isExpression( n ) || WorkflowUtil.isInput( n ) ) )
         {
             String expression = WorkflowUtil.getExpression( output );
             if( expression == null )
@@ -1489,5 +1811,96 @@ public class NextFlowPreprocessor
         System.out.println( converted );
 
         System.out.println( "Same object value: " + command.equals( converted ) );
+    }
+
+    public static ConversionResult processComplexPlaceholders(String command, Set<String> usedNames, boolean dollarPlaceholders)
+    {
+        command = normalizeCommand( command, dollarPlaceholders );
+        List<ExpressionInfo> declarations = new ArrayList<>();
+        Set<String> names = new HashSet<>( usedNames );
+        StringBuilder result = new StringBuilder();
+        int counter = 0;
+        int index = 0;
+
+        while( index < command.length() )
+        {
+            if( !isWdlPlaceholderStart( command, index ) )
+            {
+                result.append( command.charAt( index++ ) );
+                continue;
+            }
+
+            int end = findPlaceholderEnd( command, index );
+
+            if( end < 0 )
+            {
+                result.append( command.charAt( index++ ) );
+                continue;
+            }
+
+            String content = command.substring( index + 2, end ).trim();
+            boolean simpleVariable = content.matches( "[a-zA-Z_][a-zA-Z0-9_]*" );
+            boolean hasOptions = content.matches( "(?s)^(sep|default|true|false)\\s*=.*" );
+            boolean simpleFunction = isSimpleFunctionPlaceholder( content );
+
+            if( simpleVariable || hasOptions || simpleFunction )
+            {
+                result.append( command, index, end + 1 );
+            }
+            else
+            {
+                String varName;
+
+                do
+                {
+                    varName = "var_" + counter++;
+                }
+                while( names.contains( varName ) );
+                
+                names.add( varName );
+                declarations.add( new ExpressionInfo( "String", varName, content ) );
+                result.append( "~{" ).append( varName ).append( "}" );
+            }
+            index = end + 1;
+        }
+
+        return new ConversionResult( declarations, result.toString() );
+    }
+    
+    private static boolean isSimpleFunctionPlaceholder(String expression)
+    {
+        Matcher matcher = Pattern.compile( "^([a-zA-Z_][a-zA-Z0-9_]*)\\([^()]*\\)$", Pattern.DOTALL ).matcher( expression );
+        return matcher.matches() && StreamEx.of( NextFlowVelocityHelper.getWDLFunctions() ).toSet().contains( matcher.group( 1 ) );
+    }
+    
+    public static String normalizeWdlRegexBackslashes(String text)
+    {
+        StringBuilder result = new StringBuilder();
+
+        int i = 0;
+
+        while( i < text.length() )
+        {
+            if( text.charAt(i) != '\\' )
+            {
+                result.append(text.charAt(i++));
+                continue;
+            }
+
+            int start = i;
+
+            while( i < text.length() && text.charAt(i) == '\\' )
+                i++;
+
+            int count = i - start;
+
+            if( i < text.length() && text.charAt(i) == '.'
+                    && count > 1 && count % 2 != 0 )
+                count--;
+
+            result.append("\\".repeat(count));
+        }
+
+        return result.toString();
     }
 }

@@ -13,15 +13,19 @@
 #end
 #######################################################################################
 #macro(conditionalNF $conditional)
+#if( $helper.isChannelCondition($conditional) )
+$helper.printConditional($conditional)
+#else
 ${BR}if( $helper.findCondition($conditional) ) {
 #foreach( $n in $helper.orderCalls($conditional) )
 #if( $helper.isCycle($n) )#scatterNF($n)
 #elseif( $helper.isCall($n) )#callNF($n)
 #elseif( $helper.isExpression($n) )#expressionNF($n)
 #elseif( $helper.isConditional($n) )#conditionalNF($n)
-#end 
 #end
+#end 
 }
+#end
 #end
 #######################################################################################
 #macro(callNF $call)

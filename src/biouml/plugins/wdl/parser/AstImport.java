@@ -30,8 +30,16 @@ public class AstImport extends SimpleNode
     public String getAlias()
     {
         if (getChildren().length == 1)
-            return null;
+            return generateAlias(getSource());
         return ((AstAs)this.getChildren()[1]).getAlias();
+    }
+    
+    private String generateAlias(String source)
+    {
+        String alias = source.substring( source.lastIndexOf( '/' ) + 1 );
+        if( alias.endsWith( ".wdl" ) )
+            alias = alias.substring( 0, alias.length() - 4 );
+        return alias;
     }
 
 }

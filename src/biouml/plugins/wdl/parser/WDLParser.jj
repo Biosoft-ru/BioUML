@@ -93,33 +93,45 @@ TOKEN : /* STATE SWITCHERS */
 }
 < BASH_COMMAND > TOKEN:
 {
-< COMMAND_HEREDOC_START: "<<<" > {isHeredoc = true;}: BASH_STRING
+< COMMAND_HEREDOC_START: "<<<" > {isHeredoc = true; braceLevel = 0;}: BASH_STRING
 | < COMMAND_START:  < BRACE_L > > 
-{braceLevel+=1;}: BASH_STRING
+{isHeredoc = false; braceLevel = 0;}: BASH_STRING
 }
 < BASH_STRING > TOKEN:
 {
-// Quoted strings are opaque: braces inside them do not affect braceLevel.
+// Quoted strings are opaque, including placeholders with quoted options.
 < BASH_QUOTED :
-    "\"" ( "\\" ~[] | ~["\"", "\\", "\n", "\r"] )* "\""
-  | "'" ( "\\" ~[] | ~["'", "\\", "\n", "\r"] )* "'"
+    "\"" ( <PLACEHOLDER> | "\\" ~[] | ~["\"", "\\", "\n", "\r"] )* "\""
+  | "'" ( <PLACEHOLDER> | "\\" ~[] | ~["'", "\\", "\n", "\r"] )* "'"
 >
-| < START : < BRACE_L > > {braceLevel+=1;}
+| < START : "~{" | "${" | < BRACE_L > >
+{
+    // Track braces only inside placeholders. In a heredoc ${...} is shell text.
+    if (braceLevel > 0 || matchedToken.image.equals("~{")
+            || (!isHeredoc && matchedToken.image.equals("${")))
+        braceLevel++;
+    else
+        matchedToken.kind = ANY;
+}
 | < COMMAND_END:  < BRACE_R > > 
 {
-	braceLevel-=1;
-	if (braceLevel == 0 && !isHeredoc)
-	{
-		isHeredoc = false;
+	if (braceLevel > 0)
+		braceLevel--;
+	else if (!isHeredoc)
 		SwitchTo(DEFAULT);
-	}
 }
 | < COMMAND_HEREDOC_END: ">>>" >
 {
-    isHeredoc = false;
-    braceLevel = 0;
-} : DEFAULT
-| < ANY : (~["{", "}", ">", "\"", "'"])+ | ">" | ">>" | "\"" | "'" >
+    if (isHeredoc && braceLevel == 0)
+    {
+        isHeredoc = false;
+        SwitchTo(DEFAULT);
+    }
+    else
+        matchedToken.kind = ANY;
+}
+| < ANY : (~["{", "}", ">", "\"", "'", "$", "~", "\\"])+
+        | ">" | ">>" | "\"" | "'" | "$" | "~" | "\\" ~[] | "\\" >
 }
  TOKEN : /* RESERVED WORDS */
 {
@@ -443,17 +455,10 @@ void meta()      :
      }
 /*@egen*/                       )
     (sepEol())*
-
     (
         metablock()
-        (
-            LOOKAHEAD((<EOL>)+ (<SYMBOL> | <IN> | <VERSION> | <NULL>))
-            (sepEol())+
-            metablock()
-        )*
-    )?
-
-    (sepEol())*
+        (sepEol())*
+    )*
     (/*@bgen(jjtree) RegularFormulaElement */
      {
        AstRegularFormulaElement jjtn002 = new AstRegularFormulaElement(JJTREGULARFORMULAELEMENT);
@@ -535,16 +540,8 @@ void parameter_meta()      :
     (sepEol())*
     (
         metablock()
-        (
-            LOOKAHEAD(
-                (<EOL>)+
-                (<SYMBOL> | <IN> | <VERSION> | <NULL>)
-            )
-            (sepEol())+
-            metablock()
-        )*
-    )?
-    (sepEol())*
+        (sepEol())*
+    )*
     (/*@bgen(jjtree) RegularFormulaElement */
      {
        AstRegularFormulaElement jjtn002 = new AstRegularFormulaElement(JJTREGULARFORMULAELEMENT);
@@ -625,18 +622,18 @@ void metadataFormulaElement()                    :
   jjtn000.jjtSetFirstToken(getToken(1));
 /*@egen*/}
 {/*@bgen(jjtree) MetaFormulaElement */
-        try {
+    try {
 /*@egen*/
-	(< TRUE_OR_FALSE >
+    ( < TRUE_OR_FALSE >
     | < TEXT_STRING >
-    | < FLOATING_POINT_LITERAL > 
+    | (< MINUS >)? (< INTEGER > | < FLOATING_POINT_LITERAL >)
     | < NULL > )/*@bgen(jjtree)*/
-        } finally {
-          if (jjtc000) {
-            jjtree.closeNodeScope(jjtn000, true);
-            jjtn000.jjtSetLastToken(getToken(0));
-          }
-        }
+    } finally {
+      if (jjtc000) {
+        jjtree.closeNodeScope(jjtn000, true);
+        jjtn000.jjtSetLastToken(getToken(0));
+      }
+    }
 /*@egen*/
 }
 void metaArray()       :
@@ -1851,19 +1848,11 @@ void equationSymbol()        :
 }
 void runtime()         :
 {/*@bgen(jjtree) Runtime */
-    AstRuntime jjtn000 = new AstRuntime(JJTRUNTIME);
-    boolean jjtc000 = true;
-    jjtree.openNodeScope(jjtn000);
-    jjtn000.jjtSetFirstToken(getToken(1));
-/*@egen*/
-    switch (this.version) {
-        case ("1.2"):
-            log.log(Level.WARNING, "The runtime section is deprecated and will be removed in WDL 2.0.");
-            break;
-        default:
-            break;
-    }
-}
+  AstRuntime jjtn000 = new AstRuntime(JJTRUNTIME);
+  boolean jjtc000 = true;
+  jjtree.openNodeScope(jjtn000);
+  jjtn000.jjtSetFirstToken(getToken(1));
+/*@egen*/}
 {/*@bgen(jjtree) Runtime */
     try {
 /*@egen*/
@@ -1891,8 +1880,6 @@ void runtime()         :
        }
      }
 /*@egen*/                       )
-    (sepEol())*
-    execEngineBlock()
     (
         LOOKAHEAD((<EOL>)* (<SYMBOL> | <IN> | <VERSION> | <NULL>) (<EOL>)* <COLON>)
         (sepEol())*
@@ -1943,21 +1930,14 @@ void runtime()         :
     }
 /*@egen*/
 }
+
 void requirements()         :
 {/*@bgen(jjtree) Runtime */
-    AstRuntime jjtn000 = new AstRuntime(JJTRUNTIME);
-    boolean jjtc000 = true;
-    jjtree.openNodeScope(jjtn000);
-    jjtn000.jjtSetFirstToken(getToken(1));
-/*@egen*/
-    switch (this.version) {
-        case ("1.0"):
-        case ("1.1"):
-            throw new ParseException("The requirements section was introduced in WDL 1.2. Use \"runtime\" instead.");
-        default:
-            break;
-    }
-}
+  AstRuntime jjtn000 = new AstRuntime(JJTRUNTIME);
+  boolean jjtc000 = true;
+  jjtree.openNodeScope(jjtn000);
+  jjtn000.jjtSetFirstToken(getToken(1));
+/*@egen*/}
 {/*@bgen(jjtree) Runtime */
     try {
 /*@egen*/
@@ -1985,10 +1965,9 @@ void requirements()         :
        }
      }
 /*@egen*/                       )
-    (sepEol())*
-    execEngineBlock()
     (
-        (sepEol())+
+        LOOKAHEAD((<EOL>)* (<SYMBOL> | <IN> | <VERSION> | <NULL>) (<EOL>)* <COLON>)
+        (sepEol())*
         execEngineBlock()
     )*
     (sepEol())*
@@ -2036,21 +2015,14 @@ void requirements()         :
     }
 /*@egen*/
 }
+
 void hints()       :
 {/*@bgen(jjtree) Hints */
-    AstHints jjtn000 = new AstHints(JJTHINTS);
-    boolean jjtc000 = true;
-    jjtree.openNodeScope(jjtn000);
-    jjtn000.jjtSetFirstToken(getToken(1));
-/*@egen*/
-    switch (this.version) {
-        case ("1.0"):
-        case ("1.1"):
-            throw new ParseException("The hints section was introduced in WDL 1.2. Specify attributes in \"runtime\" instead.");
-        default:
-            break;
-    }
-}
+  AstHints jjtn000 = new AstHints(JJTHINTS);
+  boolean jjtc000 = true;
+  jjtree.openNodeScope(jjtn000);
+  jjtn000.jjtSetFirstToken(getToken(1));
+/*@egen*/}
 {/*@bgen(jjtree) Hints */
     try {
 /*@egen*/
@@ -2078,10 +2050,9 @@ void hints()       :
        }
      }
 /*@egen*/                       )
-    (sepEol())*
-    execEngineBlock()
     (
-        (sepEol())+
+        LOOKAHEAD((<EOL>)* (<SYMBOL> | <IN> | <VERSION> | <NULL>) (<EOL>)* <COLON>)
+        (sepEol())*
         execEngineBlock()
     )*
     (sepEol())*
@@ -2290,6 +2261,7 @@ void output()        :
     (
         sepEol()
         | LOOKAHEAD((<SYMBOL> | <NULL>) <DOT> <STAR>) wildcardOutput()
+        | LOOKAHEAD((<SYMBOL> | <IN> | <VERSION> | <NULL>) <DOT>) subSymbol()
         | declaration(true)
     )*
     (/*@bgen(jjtree) RegularFormulaElement */
@@ -2487,44 +2459,44 @@ void declaration(boolean canBeInitialized)             :
   boolean jjtc000 = true;
   jjtree.openNodeScope(jjtn000);
   jjtn000.jjtSetFirstToken(getToken(1));
-/*@egen*/
-}
+/*@egen*/}
 {/*@bgen(jjtree) Declaration */
     try {
 /*@egen*/
     type() {jjtn000.setType(token.image.replace(" ", ""));}
+    (sepEol())*
     symbol()
     (
-    (/*@bgen(jjtree) RegularFormulaElement */
-     {
-       AstRegularFormulaElement jjtn001 = new AstRegularFormulaElement(JJTREGULARFORMULAELEMENT);
-       boolean jjtc001 = true;
-       jjtree.openNodeScope(jjtn001);
-       jjtn001.jjtSetFirstToken(getToken(1));
-     }
-     try {
+        (/*@bgen(jjtree) RegularFormulaElement */
+         {
+           AstRegularFormulaElement jjtn001 = new AstRegularFormulaElement(JJTREGULARFORMULAELEMENT);
+           boolean jjtc001 = true;
+           jjtree.openNodeScope(jjtn001);
+           jjtn001.jjtSetFirstToken(getToken(1));
+         }
+         try {
 /*@egen*/(< EQUAL >/*@bgen(jjtree)*/
-    {
-      jjtree.closeNodeScope(jjtn001, true);
-      jjtc001 = false;
-      jjtn001.jjtSetLastToken(getToken(0));
-    }
-/*@egen*/ 
-    {
-    	if (!canBeInitialized)
-    		throw new ParseException("Variable can not be initialized at line " + token.beginLine);
-    	jjtn001.setElement(token.image);
-    }
-    )/*@bgen(jjtree)*/
-     } finally {
-       if (jjtc001) {
-         jjtree.closeNodeScope(jjtn001, true);
-         jjtn001.jjtSetLastToken(getToken(0));
-       }
-     }
+        {
+          jjtree.closeNodeScope(jjtn001, true);
+          jjtc001 = false;
+          jjtn001.jjtSetLastToken(getToken(0));
+        }
+/*@egen*/
+        {
+            if (!canBeInitialized)
+                throw new ParseException("Variable can not be initialized at line " + token.beginLine);
+            jjtn001.setElement(token.image);
+        }
+        )/*@bgen(jjtree)*/
+         } finally {
+           if (jjtc001) {
+             jjtree.closeNodeScope(jjtn001, true);
+             jjtn001.jjtSetLastToken(getToken(0));
+           }
+         }
 /*@egen*/                       )
-    (sepEol())*
-    expression()
+        (sepEol())*
+        expression()
     )?/*@bgen(jjtree)*/
     } catch (Throwable jjte000) {
       if (jjtc000) {
@@ -3059,7 +3031,7 @@ void expressionElement():
 {
       LOOKAHEAD(functionContainerElement()) functionContainerElement()
     | LOOKAHEAD(subsymbolChain()) subsymbolChain()
-    | LOOKAHEAD(10) constructor()
+    | LOOKAHEAD((<OBJECT> | <SYMBOL> | <IN> | <VERSION> | <NULL>) (<EOL>)* <BRACE_L>) constructor()
     | LOOKAHEAD(10) expressionInBrackets()
     | text()
     | array()

@@ -295,9 +295,6 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
                 else
                     result = "wdlNull()";
             }
-            else if( result.startsWith( "[" ) && result.endsWith( "]" ) )
-                result = result.substring( 1, result.length() - 1 );
-
             if( isInsideCycle( call ) )//TODO: probably move to preproccessing
             {
                 Set<String> cycleVariables = StreamEx.of( WorkflowUtil.getParentCycles( call ) )
@@ -317,8 +314,6 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
                 result = getExpression( input );
             if( result == null || result.isEmpty() )
                 result = "wdlNull()";
-            if( result.startsWith( "[" ) && result.endsWith( "]" ) )
-                result = result.substring( 1, result.length() - 1 );
             return result;
         }
     }
@@ -439,7 +434,7 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
 
     public String[] getMandatoryFunctions()
     {
-        return new String[] {"wdlNull", "optFile", "toChannel", "get", "getDefault", "combineAll", "mergeAll","saveOutputs", "noNull", "fileOrNull", "orNull", "pair", "range",
+        return new String[] {"conditionalChannel", "conditionalInput", "wdlNull", "optFile", "toChannel", "get", "getDefault", "combineAll", "mergeAll","saveOutputs", "noNull", "fileOrNull", "orNull", "pair", "range",
                 "stringify_wdl", "toArray", "sep_wdl", "collectScatterValues", "addValue", "addValues", "addScatter", "collectScatter", "createScatter", "calcInScatter", "condition", "addConditionalValue", "addConditionalValues", "contextValue"};
     }
     
@@ -728,4 +723,31 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
     {
         return new ScatterProcessor(diagram).printCycle(cycle);
     }
+    
+    public String printConditional(Compartment conditional)
+    {
+        return new ConditionalProcessor(diagram).printConditional(conditional);
+    }
+    
+    public static boolean isChannelCondition(Compartment conditional)
+    {
+        Node condition = WorkflowUtil.findConditionNode( conditional );
+        return condition != null && dependsOnChannel( condition, new HashSet<>() );
+    }
+
+    private static boolean dependsOnChannel(Node node, Set<Node> visited)
+    {
+        if( !visited.add( node ) )
+            return false;
+
+        if( WorkflowUtil.isCall( node.getCompartment() ) )
+            return true;
+
+        return WorkflowUtil.getSources( node ).anyMatch( source -> dependsOnChannel( source, visited ) );
+    }
+    
+//    private static boolean isEmpty(Diagram diagram)
+//    {
+//        WorkflowUtil.hasOnlyTasks( diagram )
+//    }
 }

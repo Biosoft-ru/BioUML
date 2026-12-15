@@ -54,5 +54,12 @@ public class WDLConstants
     public static final String NO_VALUE = "wdlNull()";
 
     public static final String WORKFLOW_NAME = "Workflow name";
-
+    
+    public static String WDL_COMMAND_TYPE_ATTR = "WDL COMMAND TYPE";
+    public static String BRACKET_COMMAND_TYPE = "Bracket command type";
+    public static String ARROW_COMMAND_TYPE = "Arrow command type";
+    public static String LEFT_BRACKET = "{";
+    public static String RIGHT_BRACKET = "}";
+    public static String LEFT_ARROW = "<<<";
+    public static String RIGHT_ARROW = ">>>";
 }

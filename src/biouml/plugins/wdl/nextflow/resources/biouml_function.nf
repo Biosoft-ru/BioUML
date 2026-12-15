@@ -1875,3 +1875,19 @@ def optFile(value, workDir)
 
     return path
 }
+
+def conditionalChannel(value)
+{
+    if (value instanceof groovyx.gpars.dataflow.DataflowReadChannel)
+        return value.filter { it == true }
+
+    return value == true ? Channel.of(true) : Channel.empty()
+}
+
+def conditionalInput(condition, value)
+{
+    if (value instanceof groovyx.gpars.dataflow.DataflowReadChannel)
+        return condition.combine(value.map { v -> [value: v] }).map { c, box -> box.value }
+
+    return condition.map { value }
+}

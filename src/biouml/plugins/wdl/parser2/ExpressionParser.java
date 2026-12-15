@@ -1246,39 +1246,64 @@ if (jjtc000) {
     }
 }
 
-  final public void expressionInBrackets() throws ParseException {
+  final public void expressionInBrackets() throws ParseException {/*@bgen(jjtree) Expression */
+  AstExpression jjtn000 = new AstExpression(JJTEXPRESSION);
+  boolean jjtc000 = true;
+  jjtree.openNodeScope(jjtn000);
+  jjtn000.jjtSetFirstToken(getToken(1));
+    try {
 AstRegularFormulaElement jjtn001 = new AstRegularFormulaElement(JJTREGULARFORMULAELEMENT);
        boolean jjtc001 = true;
        jjtree.openNodeScope(jjtn001);
        jjtn001.jjtSetFirstToken(getToken(1));
-    try {
-      jj_consume_token(LPAREN);
+      try {
+        jj_consume_token(LPAREN);
 jjtree.closeNodeScope(jjtn001, true);
                  jjtc001 = false;
                  jjtn001.jjtSetLastToken(getToken(0));
 jjtn001.setElement(token.image);
-    } finally {
+      } finally {
 if (jjtc001) {
          jjtree.closeNodeScope(jjtn001, true);
          jjtn001.jjtSetLastToken(getToken(0));
        }
-    }
-    expression();
+      }
+      expression();
 AstRegularFormulaElement jjtn002 = new AstRegularFormulaElement(JJTREGULARFORMULAELEMENT);
        boolean jjtc002 = true;
        jjtree.openNodeScope(jjtn002);
        jjtn002.jjtSetFirstToken(getToken(1));
-    try {
-      jj_consume_token(RPAREN);
+      try {
+        jj_consume_token(RPAREN);
 jjtree.closeNodeScope(jjtn002, true);
                  jjtc002 = false;
                  jjtn002.jjtSetLastToken(getToken(0));
 jjtn002.setElement(token.image);
-    } finally {
+      } finally {
 if (jjtc002) {
          jjtree.closeNodeScope(jjtn002, true);
          jjtn002.jjtSetLastToken(getToken(0));
        }
+      }
+    } catch (Throwable jjte000) {
+if (jjtc000) {
+        jjtree.clearNodeScope(jjtn000);
+        jjtc000 = false;
+      } else {
+        jjtree.popNode();
+      }
+      if (jjte000 instanceof RuntimeException) {
+        {if (true) throw (RuntimeException)jjte000;}
+      }
+      if (jjte000 instanceof ParseException) {
+        {if (true) throw (ParseException)jjte000;}
+      }
+      {if (true) throw (Error)jjte000;}
+    } finally {
+if (jjtc000) {
+        jjtree.closeNodeScope(jjtn000, true);
+        jjtn000.jjtSetLastToken(getToken(0));
+      }
     }
 }
 
