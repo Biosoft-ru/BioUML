@@ -237,7 +237,10 @@ public class MultipleTableJoin extends AnalysisMethodSupport<MultipleTableJoinPa
         for( int pass = 0; pass < passes; pass++ )
         {
             if( jobControl.isStopped() )
+            {
                 output.remove();
+                return null;
+            }
             int from = pass * rowsPerPass;
             int to = Math.min( keys.length, from + rowsPerPass );
             Map<String, Object[]> rows = new HashMap<>();
