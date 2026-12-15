@@ -1,6 +1,8 @@
 package biouml.plugins.wdl.nextflow;
 
+import java.nio.file.Path;
 import java.util.Map;
+import java.util.Objects;
 
 import biouml.model.Diagram;
 import biouml.plugins.wdl.WorkflowTextGenerator;
@@ -15,12 +17,14 @@ public class NextFlowGenerator extends WorkflowTextGenerator
     private NextflowSettings settings = null;
     private String resultPath = "";
     private Map<String, Diagram> allDiagrams = null;
-    
+    private Path wdlFile;
+    private Path nextflowFile;
+
     public void setAllDiagrams(Map<String, Diagram> diagrams)
     {
         this.allDiagrams = diagrams;
     }
-    
+
     public NextFlowGenerator()
     {
         this.isEntryWorkflow = true;
@@ -30,15 +34,25 @@ public class NextFlowGenerator extends WorkflowTextGenerator
     {
         this.isEntryWorkflow = isEntryWorkflow;
     }
-    
+
     public void setNextflowSettings(NextflowSettings settings)
     {
         this.settings = settings;
     }
-    
+
     public void setPublishDir(String publishDir)
     {
         this.publishDir = publishDir;
+    }
+
+    /**
+     * Sets the original WDL file and the generated Nextflow entry script.
+     * The paths must be supplied before generate() is called.
+     */
+    public void setWdlSourcePaths(Path wdlFile, Path nextflowFile)
+    {
+        this.wdlFile = Objects.requireNonNull( wdlFile );
+        this.nextflowFile = Objects.requireNonNull( nextflowFile );
     }
 
     @Override
@@ -59,6 +73,8 @@ public class NextFlowGenerator extends WorkflowTextGenerator
         NextFlowVelocityHelper helper = new NextFlowVelocityHelper( diagram, isEntryWorkflow );
         helper.setSettings( settings );
         helper.setResultPath( resultPath );
+        if( wdlFile != null && nextflowFile != null )
+            helper.setWdlSourcePaths( wdlFile, nextflowFile );
         return helper;
     }
 

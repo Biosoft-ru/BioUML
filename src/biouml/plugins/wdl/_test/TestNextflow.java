@@ -54,53 +54,18 @@ public class TestNextflow
     private File yamlFile = null;
     private int limit = 666; //number of tests to execute
     //stdout_as_output
-    private Set<String> selected = null;//Set.of(  "two_steps2" );//"null_optional_vs_default_subworkflows" - publish dir ext workflow;
+    private Set<String> selected = null;//Set.of(  "stageas_external_file");//, "stageas_external_file", "scatter_depth_three", "scatter_duplicates", "scatter_empty_inner");//"null_optional_vs_default_subworkflows" - publish dir ext workflow;
     private Set<String> excluded = null;//
 
-    private static boolean doLayout = true;
+    private static boolean doLayout = false;
     File suiteDir = null;
 
     public static void main(String ... args) throws Exception
     {
         testWDL( "resources/test_suite", "test.yaml" );
         testWDL( "resources/wdl-conformance-tests", "conformance.yaml" );
-
-        //                convert("C:/Users/Damag/eclipse_2024_6/BioUML/src/biouml/plugins/wdl/_test/resources/candidades/write_lines.wdl");
-
-
-        //                convert( "C:/Users/Damag/eclipse_2024_6/BioUML/src/biouml/plugins/wdl/_test/resources/candidades/test.wdl");
-        //                convert("C:/Users/Damag/wdl/dockstore/new2/downloads/workflow_github.com_broadinstitute_gatk_cram2filtered__workflow_github.com_broadinstitute_gatk_cram2filtered_4.6.0.0__9ad5a09839d4/_wdl/_parent/cram2filtered.wdl");
-
-
-        //                convert("C:/Users/Damag/wdl/dockstore/new3/downloads/agd_pca_project_main_3864d2/agd_pca_project.wdl");
-        //                convert("C:/Users/Damag/wdl/dockstore/new3/downloads/VUMCFastqQC_develop_501aed/pipelines/vumc_biostatistics/preprocessing/VUMCFastqQC.wdl");
-        //                convert("C:/Users/Damag/wdl/dockstore/new3/downloads/DystPeaker_sz_dyst_peaker_f7e29c/wdl/pipelines/TechAgnostic/Utility/DystPeaker.wdl");
-        //                convert("C:/Users/Damag/wdl/dockstore/new3/downloads/workflows_master_90295e/phaser/phaser.wdl");
-        //                convert("C:/Users/Damag/wdl/dockstore/new3/downloads/bcftools-concat_main_2c5521/workflows/bcftools/wdl/bcftools_concat.wdl");
-
-        //                convert("C:/Users/Damag/wdl/dockstore/new3/downloads/Cellranger_atac_create_reference_master_7c6ca1/workflows/cellranger/cellranger_atac_create_reference.wdl");
-        //                "C:\Users\Damag\wdl\dockstore\new3\downloads\Cellranger_atac_create_reference_master_55d26f\workflows\cellranger\cellranger_atac_create_reference.wdl"
-        //                convert("C:/Users/Damag/wdl/dockstore/new3/downloads/AnnotateVcfAF_xz_fixes_3_a5d79e/wdl/AnnotateVcfAF.wdl");
-        //                convert("C:/Users/Damag/wdl/dockstore/new3/downloads/HiFi_human_WGS_sample_analysis_sz_add_to_dockstore_terra_8c1eea/workflows/sample_analysis/sample_analysis.wdl");
-        //                convert("C:/Users/Damag/wdl/dockstore/new3/downloads/dockstore-tool-cms2-notestaff_master_b533a5/Dockstore.wdl");
-        //                System.out.println(  TestUtil.validateWDL( new File( "C:/Users/Damag/eclipse_2024_6/BioUML/src/biouml/plugins/wdl/_test/resources/candidades/mutect2.wdl" ).getAbsolutePath(),
-//        convert( "C:/Users/Damag/wdl/dockstore/new3/downloads/atac-seq-pipeline_master_617c7d/atac.wdl" );
-        //                        WOM_TOOL_PATH ));
-    }
-
-
-    private static void normalizeAllFiles() throws Exception
-    {
-        File dir = new File( "C:/Users/Damag/eclipse_2024_6/BioUML/src/biouml/plugins/wdl/_test/resources/wdl-conformance-tests/tests" );
-        for( File folder : dir.listFiles() )
-        {
-            for( File file : folder.listFiles() )
-            {
-                String content = ApplicationUtils.readAsString( file );
-                content = normalizeLinebBreeaks( content );
-                ApplicationUtils.writeString( file, content );
-            }
-        }
+        testWDL( "resources/additional_tests", "conformance.yaml" );
+        testWDL( "resources/wdl_regression_tests", "regression_tests.yaml" );
     }
 
     public static void testWDL(String path, String yamlFileName) throws Exception
@@ -397,7 +362,7 @@ public class TestNextflow
                 try
                 {
                     NextFlowGenerator nextFlowGenerator = new NextFlowGenerator();
-
+                    nextFlowGenerator.setWdlSourcePaths(  new File( testDir, wdlName ).toPath(), new File( testDir, wdlName ).toPath() );
                     String relPath = suiteDir.toPath().relativize( resultDir.toPath() ).toString().replace( "\\", "/" ) + "/output";
                     nextFlowGenerator.setPublishDir( relPath );
                     nextFlowGenerator.setNextflowSettings( settings );
@@ -415,7 +380,7 @@ public class TestNextflow
                     }
 
                 }
-                catch( Exception ex )
+                catch( Throwable ex )
                 {
                     testResult.setNextflowGenerated( ex.toString() );
                     ex.printStackTrace();
@@ -522,12 +487,20 @@ public class TestNextflow
         {
             if( s.getName().endsWith( ".nf" ) )
                 continue;
-            File copy = new File( target, s.getName() );
-            copy.createNewFile();
-            String content = ApplicationUtils.readAsString( s );
-
-            content = normalizeLinebBreeaks( content );
-            ApplicationUtils.writeString( copy, content );
+            if( s.isDirectory() )
+            {
+                File copy = new File( target, s.getName() );
+                copy.mkdir();
+                copyFiles( s, copy );
+            }
+            else
+            {
+                File copy = new File( target, s.getName() );
+                copy.createNewFile();
+                String content = ApplicationUtils.readAsString( s );
+                content = normalizeLinebBreeaks( content );
+                ApplicationUtils.writeString( copy, content );
+            }
         }
     }
 
@@ -703,7 +676,7 @@ public class TestNextflow
                     return "";
                 else
                 {
-                    return "Got " + ( (JSONArray)generatedValue ).toList() + "\nExpected: " + result.value.toString();
+                    return "Got " + ( (JSONArray)generatedValue ).toList() + "\nExpected: " + result.value;
                 }
             }
             else if( generatedValue instanceof Boolean || generatedValue instanceof String || generatedValue instanceof Double
@@ -713,7 +686,7 @@ public class TestNextflow
                     return "";
                 else
                 {
-                    return "Got " + generatedValue.toString() + "\nExpected: " + result.value.toString();
+                    return "Got " + generatedValue.toString() + "\nExpected: " + result.value;
                 }
             }
             else if( generatedValue == JSONObject.NULL )

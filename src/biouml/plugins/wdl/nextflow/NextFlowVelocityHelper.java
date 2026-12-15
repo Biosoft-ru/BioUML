@@ -1,5 +1,6 @@
 package biouml.plugins.wdl.nextflow;
 
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -26,6 +27,7 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
     private boolean isEntryScript = true;
     private NextflowSettings settings;
     private String resultPath = "";
+    private String wdlDirectoryFromProject;
 
     public NextFlowVelocityHelper(Diagram diagram)
     {
@@ -43,42 +45,74 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
         this.settings = settings;
     } 
     
+    /**
+     * Sets the source directory relative to the generated entry script.
+     * Both paths refer to files, not directories.
+     */
+    public void setWdlSourcePaths(Path wdlFile, Path nextflowFile)
+    {
+        Path sourceDirectory = wdlFile.toAbsolutePath().normalize().getParent();
+        Path projectDirectory = nextflowFile.toAbsolutePath().normalize().getParent();
+        wdlDirectoryFromProject = projectDirectory.relativize( sourceDirectory ).toString().replace( '\\', '/' );
+    }
+
+    private String resolveExternalFileDefault(String type, String expression)
+    {
+        if( wdlDirectoryFromProject == null || expression == null )
+            return expression;
+
+        if( !Set.of( "File", "File?", "Directory", "Directory?" ).contains( type ) )
+            return expression;
+
+        // Only plain string literals are handled here. Computed paths and
+        // arrays require type-aware evaluation, not textual substitution.
+        String literal = expression.trim();
+        if( literal.length() < 2 )
+            return expression;
+        char quote = literal.charAt( 0 );
+        if( ( quote != '\'' && quote != '"' ) || literal.charAt( literal.length() - 1 ) != quote )
+            return expression;
+
+        String path = literal.substring( 1, literal.length() - 1 );
+        if( path.isEmpty() || path.indexOf( quote ) >= 0 || path.contains( "\\" ) || path.contains( "$" )
+                || path.contains( "~{" ) || path.contains( "\n" ) || path.contains( "\r" ) )
+            return expression;
+
+        // Includes URI schemes, Windows drive paths and UNC paths.
+        if( path.startsWith( "/" ) || path.matches( "[A-Za-z][A-Za-z0-9+.-]*:.*" ) )
+            return expression;
+
+        String relativePath = wdlDirectoryFromProject.isEmpty() ? path : wdlDirectoryFromProject + "/" + path;
+        return "projectDir.toString() + '/" + relativePath.replace( "'", "\\'" ) + "'";
+    }
+
     public String printTaskInput(Node n)
     {
         if( n == null )
             return "??";
-        String result = getType( n ) + " " + getName( n );
 
-        String path = null;
-        if( "path".equals( getType( n ) ) )
+        String type = getType( n );
+        String name = getName( n );
+        String result = type + " " + name;
+        if( !"path".equals( type ) )
+            return result;
+
+        if( WorkflowUtil.getType( n ).contains( "Array" ) )
+            return result + ", stageAs: 'inputs/file??/*'";
+
+        Compartment call = findCallByTask( n.getCompartment() );
+        if( call != null )
         {
-            Compartment call = findCallByTask( n.getCompartment() );
-            if( call != null )
+            Node callInput = call.stream( Node.class ).findAny( i -> name.equals( WorkflowUtil.getName( i ) ) ).orElse( null );
+            Node source = callInput == null ? null : WorkflowUtil.getSource( callInput );
+            if( source != null && WorkflowUtil.isCall( source.getCompartment() ) )
             {
-                Node callInput = call.stream( Node.class ).findAny( i -> getName( n ).equals( WorkflowUtil.getName( i ) ) ).orElse( null );
-                Node source = WorkflowUtil.getSource( callInput );
-                if( source != null )
-                {
-                    String expression = WorkflowUtil.getExpression( source );
-
-                    Compartment sourceParent = source.getCompartment();
-                    if( WorkflowUtil.isCall( sourceParent ) )
-                        path = WorkflowUtil.getCallName( sourceParent );
-                    if( expression != null && expression.contains( "/" ) )
-                        path = path + "/" + expression.substring( 1, expression.lastIndexOf( "/" ) );
-                }
+                String sourceCall = WorkflowUtil.getCallName( source.getCompartment() );
+                if( sourceCall != null && !sourceCall.isBlank() )
+                    return result + ", stageAs: 'inputs/" + sourceCall + "/" + name + "_*'";
             }
         }
-        if( getType( n ).equals( "path" ) )
-        {
-            if( WorkflowUtil.getType( n ).contains( "Array" ) ) //WDL type
-                result = result + ", stageAs: 'inputs/file??/*'";
-            else if (path != null)
-                result = result + ", stageAs: 'inputs/"+path+"/"+getName( n )+"_*'";
-            else              
-                result = result + ", stageAs: 'inputs/*'";
-        }
-        return result;
+        return result + ", stageAs: 'inputs/*'";
     }
 
 
@@ -157,7 +191,7 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
         boolean isFile = WorkflowUtil.getType( n ).contains( "File" );
         if( expression != null && !expression.isEmpty() )
         {
-            result.append( expression );
+            result.append( resolveExternalFileDefault( WorkflowUtil.getType( n ), expression ) );
         }
         else if( isArray && isFile)
         {
