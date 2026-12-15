@@ -34,6 +34,7 @@ import biouml.plugins.wdl.parser2.ExpressionParser;
 import biouml.plugins.wdl.parser2.GlobProcessor;
 import biouml.plugins.wdl.parser2.ParseException;
 import biouml.plugins.wdl.parser2.SimpleNode;
+import biouml.plugins.wdl.parser2.VariableRenamer;
 import biouml.plugins.wdl.parser2.ExpressionParserTreeConstants;
 import biouml.standard.type.Stub;
 import one.util.streamex.StreamEx;
@@ -1441,12 +1442,17 @@ public class NextFlowPreprocessor
         return -1;
     }
 
+    private record CollectKey(Node source, Compartment parent, List<Compartment> crossedScopes)
+    {
+    }
+
     public void processCollect(Diagram diagram) throws Exception
     {
+        Map<CollectKey, Node> collectedNodes = new HashMap<>();
         List<Edge> edges = diagram.recursiveStream().select( Edge.class ).toList();
         for( Edge e : edges )
         {
-            createCollect( e );
+            createCollect( e, collectedNodes );
         }
     }
 
@@ -1468,6 +1474,11 @@ public class NextFlowPreprocessor
     }
 
     public void createCollect(Edge link) throws Exception
+    {
+        createCollect( link, new HashMap<>() );
+    }
+
+    private void createCollect(Edge link, Map<CollectKey, Node> collectedNodes) throws Exception
     {
         Node source = link.getInput();
         Node target = link.getOutput();
@@ -1618,21 +1629,29 @@ public class NextFlowPreprocessor
             }
         }
 
-        Node collectNode = DiagramGenerator.createExpressionNode( parent, expressionInfo );
-
-        if( outerNativeConditional != null )
+        CollectKey key = new CollectKey( source, parent, List.copyOf( compartments ) );
+        Node collectNode = collectedNodes.get( key );
+        if( collectNode == null )
         {
-            // processConditionals() has already run, so declare the collected
-            // channel explicitly outside the crossed native conditionals.
-            Compartment initializerParent = outerNativeConditional.getCompartment();
-            String nodeName = DefaultSemanticController.generateUniqueName( Diagram.getDiagram( collectNode ), collectNode.getName() );
-            Node initializer = collectNode.clone( initializerParent, nodeName );
-            ExpressionInfo initializerInfo = expressionInfo.clone();
-            initializerInfo.setExpression( "Channel.empty()" );
-            WorkflowUtil.setExpressionInfo( initializer, initializerInfo );
-            WorkflowUtil.setExpression( initializer, "Channel.empty()" );
-            initializerParent.put( initializer );
-            createLink( initializer, collectNode );
+            collectNode = DiagramGenerator.createExpressionNode( parent, expressionInfo );
+
+            if( outerNativeConditional != null )
+            {
+                // processConditionals() has already run, so declare the collected
+                // channel explicitly outside the crossed native conditionals.
+                Compartment initializerParent = outerNativeConditional.getCompartment();
+                String nodeName = DefaultSemanticController.generateUniqueName( Diagram.getDiagram( collectNode ), collectNode.getName() );
+                Node initializer = collectNode.clone( initializerParent, nodeName );
+                ExpressionInfo initializerInfo = expressionInfo.clone();
+                initializerInfo.setExpression( "Channel.empty()" );
+                WorkflowUtil.setExpressionInfo( initializer, initializerInfo );
+                WorkflowUtil.setExpression( initializer, "Channel.empty()" );
+                initializerParent.put( initializer );
+                createLink( initializer, collectNode );
+            }
+
+            createLink( source, collectNode );
+            collectedNodes.put( key, collectNode );
         }
 
         /*
@@ -1647,15 +1666,16 @@ public class NextFlowPreprocessor
         source.removeEdge( link );
         target.removeEdge( link );
         link.getCompartment().remove( link.getName() );
-        createLink( source, collectNode );
-        createLink( collectNode, target );
+        Node collected = collectNode;
+        if( !collected.edges().anyMatch( edge -> edge.getInput().equals( collected ) && edge.getOutput().equals( target ) ) )
+            createLink( collectNode, target );
         /*
          * Replace original source reference in target expression.
          */
         ExpressionInfo targetExpression = WorkflowUtil.getExpressionInfo( target );
         if( targetExpression != null )
         {
-            String newExpression = targetExpression.getExpression().replace( fullName, collectedName );
+            String newExpression = VariableRenamer.replaceReference( targetExpression.getExpression(), fullName, collectedName );
 
             targetExpression.setExpression( newExpression );
 
@@ -1770,31 +1790,36 @@ public class NextFlowPreprocessor
         }
     }
     
-    public void processOut( Node node)
+    public void processOut(Node node)
     {
         String expression = WorkflowUtil.getExpression( node );
-        if (expression == null)
+        if( expression == null )
             return;
-        List<Node> sources = WorkflowUtil.getSources( node ).toList();
-        Set<String> replaced = new HashSet<>();
-        for( Node source : sources )
-        {
-            if( source != null && WorkflowUtil.isCall( source.getCompartment() ) )
-            {
-                String result = WorkflowUtil.getResultName( source.getCompartment() );
-                String name = WorkflowUtil.getCallName( source.getCompartment() );
 
-                if (replaced.contains( name ))
-                        continue;
-                
-                replaced.add( name );
-                if( result != null )
-                    expression = expression.replace( name + ".", result  + ".");
-                else
-                    expression = expression.replace( name + ".", name + ".out." );
+        Map<String, String> replacements = new HashMap<>();
+        Set<Compartment> processed = new HashSet<>();
+        for( Node source : WorkflowUtil.getSources( node ) )
+        {
+            if( source == null )
+                continue;
+            Compartment call = source.getCompartment();
+            if( !WorkflowUtil.isCall( call ) || !processed.add( call ) )
+                continue;
+
+            String name = WorkflowUtil.getCallName( call );
+            String result = WorkflowUtil.getResultName( call );
+            String prefix = result == null ? name + ".out" : result;
+            for( Node output : WorkflowUtil.getOutputs( call ) )
+            {
+                String outputName = WorkflowUtil.getName( output );
+                String reference = prefix + "." + outputName;
+                replacements.put( name + "." + outputName, reference );
+                replacements.put( name + ".out." + outputName, reference );
+                // Already normalized references must not acquire a second .out.
+                replacements.put( reference, reference );
             }
         }
-        WorkflowUtil.setExpression( node, expression );
+        WorkflowUtil.setExpression( node, VariableRenamer.replaceReferences( expression, replacements ) );
     }
 
     public static void main(String[] args) throws ParseException
