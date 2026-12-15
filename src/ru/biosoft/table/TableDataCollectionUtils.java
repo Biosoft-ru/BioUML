@@ -40,6 +40,7 @@ import ru.biosoft.access.core.DataElementReadException;
 import ru.biosoft.access.core.RepositoryException;
 import ru.biosoft.access.core.SortableDataCollection;
 import ru.biosoft.access.core.filter.FilteredDataCollection;
+import ru.biosoft.access.exception.BiosoftSQLException;
 import ru.biosoft.access.security.Permission;
 import ru.biosoft.access.support.DataCollectionRowModelAdapter;
 import ru.biosoft.analysis.aggregate.NumericAggregator;
@@ -71,7 +72,7 @@ public abstract class TableDataCollectionUtils
 
     /** Cells (rows times columns) of input rows a join holds in memory at a time */
     public static final int JOIN_CELLS_PER_PASS = 5_000_000;
-    /** Rows are looked up one by one instead of reading the whole table when fewer than 1/50 of its rows are needed */
+    /** Non-SQL tables: rows are looked up one by one instead of read in a full pass when fewer than 1/50 of the rows are needed */
     private static final int ROW_LOOKUP_RATIO = 50;
 
     // which of the two joined tables has the row of a result key
@@ -580,8 +581,8 @@ public abstract class TableDataCollectionUtils
     }
 
     /**
-     * Get values of several rows: reads the table in one pass, or looks the rows up one by one when they are a small part of the table.
-     * For SQL tables every lookup is a query.
+     * Get values of several rows: SQL tables fetch the needed rows with batched primary key queries; other tables
+     * are read in one pass when most of their rows are needed, or looked up one by one otherwise.
      * @param table table
      * @param names names of the rows, all of which must be in the table
      * @return row values by row name, as {@link RowDataElement#getValues()} returns them
@@ -591,7 +592,22 @@ public abstract class TableDataCollectionUtils
     {
         Map<String, Object[]> result = new HashMap<>();
         Set<String> toRead = new HashSet<>(names);
-        if( !toRead.isEmpty() && (long)toRead.size() * ROW_LOOKUP_RATIO >= table.getSize() )
+        if( table instanceof SqlTableDataCollection sqlTable && !toRead.isEmpty() )
+        {
+            // batched "WHERE row_id IN (...)" fetches only the needed rows; reading the whole table instead
+            // would scan every row of it (quadratic with the LIMIT offset paging of SQLIterator)
+            try
+            {
+                for( Map.Entry<String, RowDataElement> e : sqlTable.getRows( toRead ).entrySet() )
+                    result.put( e.getKey(), e.getValue().getValues() );
+            }
+            catch( BiosoftSQLException exc )
+            {
+                throw new DataElementReadException( exc, table.getCompletePath(), "rows" );
+            }
+            toRead.removeAll( result.keySet() );
+        }
+        else if( !toRead.isEmpty() && (long)toRead.size() * ROW_LOOKUP_RATIO >= table.getSize() )
         {
             for( RowDataElement row : table )
             {
@@ -599,7 +615,7 @@ public abstract class TableDataCollectionUtils
                     result.put(row.getName(), row.getValues());
             }
         }
-        // few rows are needed, or the iterator did not return rows the table lists
+        // few rows are needed, or the batch fetch did not return rows the table lists
         for( String name : toRead )
             result.put(name, getRowValues(table, name));
         return result;

@@ -1,7 +1,6 @@
 
 package ru.biosoft.analysis;
 
-import java.util.logging.Level;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -10,18 +9,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-
-import one.util.streamex.StreamEx;
+import java.util.logging.Level;
 
 import org.apache.commons.lang.ArrayUtils;
 
-import ru.biosoft.access.core.DataCollection;
+import one.util.streamex.StreamEx;
 import ru.biosoft.access.DataCollectionUtils;
+import ru.biosoft.access.biohub.ReferenceTypeRegistry;
+import ru.biosoft.access.core.ClassIcon;
+import ru.biosoft.access.core.DataCollection;
 import ru.biosoft.access.core.DataElement;
 import ru.biosoft.access.core.DataElementPath;
 import ru.biosoft.access.core.DataElementPathSet;
-import ru.biosoft.access.biohub.ReferenceTypeRegistry;
-import ru.biosoft.access.core.ClassIcon;
 import ru.biosoft.analysis.aggregate.NumericAggregator;
 import ru.biosoft.analysiscore.AnalysisMethodSupport;
 import ru.biosoft.table.ColumnModel;
@@ -237,6 +236,8 @@ public class MultipleTableJoin extends AnalysisMethodSupport<MultipleTableJoinPa
         int passes = ( keys.length + rowsPerPass - 1 ) / rowsPerPass;
         for( int pass = 0; pass < passes; pass++ )
         {
+            if( jobControl.isStopped() )
+                output.remove();
             int from = pass * rowsPerPass;
             int to = Math.min( keys.length, from + rowsPerPass );
             Map<String, Object[]> rows = new HashMap<>();
