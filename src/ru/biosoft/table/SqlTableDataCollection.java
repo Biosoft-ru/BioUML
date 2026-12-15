@@ -8,6 +8,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -853,6 +854,69 @@ public class SqlTableDataCollection extends TableDataCollection implements SqlDa
         if( de != null )
             v_cache.put(name, de);
         return de;
+    }
+
+    /** Maximum number of rows fetched by a single "WHERE row_id IN (...)" query in {@link #getRows(Collection)} */
+    private static final int IN_BATCH_SIZE = 500;
+
+    /**
+     * Read several rows at once with batched "WHERE row_id IN (...)" queries: one round trip per batch of rows
+     * instead of one per row like {@link #doGet(String)}. Rows already in the value cache are not queried again.
+     * @param names names of the rows to read
+     * @return row elements by name for the names found in the table; names absent from the table are missing
+     */
+    public Map<String, RowDataElement> getRows(Collection<String> names) throws BiosoftSQLException
+    {
+        Map<String, RowDataElement> result = new HashMap<>();
+        List<String> batch = new ArrayList<>( IN_BATCH_SIZE );
+        try
+        {
+            for( String name : names )
+            {
+                RowDataElement cached = v_cache != null ? v_cache.get( name ) : null;
+                if( cached != null )
+                {
+                    result.put( name, cached );
+                    continue;
+                }
+                if( batch.size() == IN_BATCH_SIZE )
+                {
+                    readBatch( batch, result );
+                    batch.clear();
+                }
+                batch.add( name );
+            }
+            if( !batch.isEmpty() )
+                readBatch( batch, result );
+        }
+        catch( SQLException exc )
+        {
+            throw new BiosoftSQLException( this, exc );
+        }
+        return result;
+    }
+
+    private void readBatch( List<String> batch, Map<String, RowDataElement> result ) throws SQLException, BiosoftSQLException
+    {
+        String inList = StreamEx.of( batch ).map( SqlUtil::quoteString ).joining( "," );
+        Statement st = SqlUtil.createStatement( getConnection() );
+        ResultSet rs = null;
+        try
+        {
+            rs = SqlUtil.executeAndAdvance( st, query( "SELECT * FROM $table$ WHERE $idColumn$ IN (" + inList + ")" ) );
+            while( rs != null && rs.next() )
+            {
+                String name = rs.getString( 1 );
+                RowDataElement de = createRow( name, rs );
+                result.put( name, de );
+                if( v_cache != null )
+                    v_cache.put( name, de );
+            }
+        }
+        finally
+        {
+            SqlUtil.close( st, rs );
+        }
     }
 
     @Override
