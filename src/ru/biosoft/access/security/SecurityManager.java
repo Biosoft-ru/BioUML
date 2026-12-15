@@ -346,36 +346,6 @@ public class SecurityManager
     }
 
     /**
-     * Re-authorize the current session's user with the stored credentials and refresh its permissions in place.
-     * Use after granting the user new permissions (e.g. a new project group) when the client cannot log in again.
-     * @return true if the permissions were reloaded
-     */
-    public static boolean reloadCurrentUserPermissions()
-    {
-        UserPermissions current = getCurrentUserPermission();
-        if( current == null || current.getUser() == null || current.getUser().isEmpty() )
-            return false;
-        try
-        {
-            UserPermissions fresh = securityProvider.reauthorize( current );
-            if( fresh == null )
-                return false;
-            current.refreshFrom( fresh );
-            // Aliased sessions can share the same UserPermissions instance.
-            sessionToPermission.forEach( (session, permissions) -> {
-                if( permissions == current )
-                    clearAdministratorScriptScope( session );
-            } );
-            return true;
-        }
-        catch( Exception e )
-        {
-            log.log( Level.WARNING, "Cannot reload permissions for " + current.getUser(), e );
-            return false;
-        }
-    }
-
-    /**
      * Add a permission to all sessions of the given user. Use after granting a user new permissions
      * when the change must be visible to the user's other sessions (e.g. a web UI session) without
      * them logging in again.
