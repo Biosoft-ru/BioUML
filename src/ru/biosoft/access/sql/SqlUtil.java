@@ -14,8 +14,6 @@ import java.util.Set;
 import java.util.Spliterator;
 import java.util.Spliterators;
 import java.util.function.Function;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 import javax.annotation.Nonnull;
 import one.util.streamex.StreamEx;
@@ -30,8 +28,6 @@ import ru.biosoft.util.TextUtil2;
  */
 public class SqlUtil
 {
-    private static final Logger log = Logger.getLogger( SqlUtil.class.getName() );
-
     public static boolean hasResult(Connection c, String query) throws BiosoftSQLException
     {
         try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery(query))
@@ -531,7 +527,10 @@ public class SqlUtil
      * table is not necessarily the support database instance, so the lookup is tried in order:
      * <ol>
      * <li>on the given connection (works when its user has the PROCESS privilege),</li>
-     * <li>on the same host with admin credentials from security.properties,</li>
+     * <li>on the project's own host with admin credentials from security.properties, but only when the project
+     * is hosted on a different instance than the support database - the tablespace views are instance-wide, so
+     * a same-host lookup is served by the support connection below, and the admin connection is keyed by host
+     * rather than by database URL so it does not pile up one pooled connection per database,</li>
      * <li>on the support database connection (only helps when the project database is hosted on the support
      * instance).</li>
      * </ol>
@@ -555,18 +554,26 @@ public class SqlUtil
         Long size = queryTablespaceSize( connection, dbName, tableName );
         if( size != null )
             return size;
-        // 2. admin credentials from security.properties on the project's own host
+        // 2. admin credentials from security.properties on the project's own host - only when the project is
+        // hosted on a different instance than the support database: the tablespace views are instance-wide, so
+        // when both hosts are equal the support connection of attempt 3 answers the query, and an extra admin
+        // connection would otherwise pile up in the thread-local pool (one per worker thread per database URL)
         try
         {
             String url = connection.getMetaData().getURL();
-            String user = GlobalDatabaseManager.getCurrentDBUser();
-            String password = GlobalDatabaseManager.getCurrentDBPassword();
-            if( url != null && user != null && password != null )
+            String projectHostPort = getHostPort( url );
+            if( url != null && projectHostPort != null && !projectHostPort.equalsIgnoreCase( getSupportHostPort() ) )
             {
-                Connection adminConnection = SqlConnectionPool.getPersistentConnection( url, user, password );
-                size = queryTablespaceSize( adminConnection, dbName, tableName );
-                if( size != null )
-                    return size;
+                String user = GlobalDatabaseManager.getCurrentDBUser();
+                String password = GlobalDatabaseManager.getCurrentDBPassword();
+                if( user != null && password != null )
+                {
+                    // host-level URL: one pooled admin connection per instance instead of one per project database
+                    Connection adminConnection = SqlConnectionPool.getPersistentConnection( toHostLevelUrl( url ), user, password );
+                    size = queryTablespaceSize( adminConnection, dbName, tableName );
+                    if( size != null )
+                        return size;
+                }
             }
         }
         catch (RuntimeException | SQLException e)
@@ -585,9 +592,58 @@ public class SqlUtil
         {
             // support database unavailable - degrade to estimates in getTableSize
         }
-        log.log(Level.FINE, "Can not determine tablespace size of " + dbName + "/" + tableName
-                + ", falling back to information_schema estimates");
         return -1;
+    }
+
+    /**
+     * The "host:port" (or just "host" when the URL carries no port) authority of a JDBC URL, without scheme,
+     * database path and parameters, or null when the URL has no recognizable authority.
+     */
+    private static String getHostPort( String url )
+    {
+        if( url == null )
+            return null;
+        int authorityStart = url.indexOf( "//" );
+        if( authorityStart < 0 )
+            return null;
+        String hostPort = url.substring( authorityStart + 2 );
+        int pathStart = hostPort.indexOf( '/' );
+        if( pathStart >= 0 )
+            hostPort = hostPort.substring( 0, pathStart );
+        int paramStart = hostPort.indexOf( '?' );
+        if( paramStart >= 0 )
+            hostPort = hostPort.substring( 0, paramStart );
+        return hostPort.isEmpty() ? null : hostPort;
+    }
+
+    /**
+     * A URL keeping only the scheme and the authority ("jdbc:mysql://host:port/"), so that connections to all
+     * databases of one MySQL instance share a single pool entry instead of one entry per database URL.
+     */
+    private static String toHostLevelUrl( String url )
+    {
+        int authorityStart = url.indexOf( "//" );
+        if( authorityStart < 0 )
+            return url;
+        String rest = url.substring( authorityStart + 2 );
+        int pathStart = rest.indexOf( '/' );
+        return pathStart < 0 ? url : url.substring( 0, authorityStart + 2 + pathStart + 1 );
+    }
+
+    /**
+     * Host:port of the support database instance from security.properties, or null when unavailable.
+     */
+    private static String getSupportHostPort()
+    {
+        try
+        {
+            return getHostPort( GlobalDatabaseManager.getCurrentDBUrl() );
+        }
+        catch( RuntimeException e )
+        {
+            // security.properties not initialized
+            return null;
+        }
     }
 
     /**
