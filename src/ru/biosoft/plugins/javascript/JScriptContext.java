@@ -102,8 +102,7 @@ public class JScriptContext
                 }
                 ImporterTopLevel threadScope = getScope();
                 threadScope.initStandardObjects( threadContext, false );
-                // Extension loading is handled after this block by the guarded
-                // post-block (EXTENSIONS_LOADED marker), so it runs exactly once.
+                ensureExtensionsLoaded( threadContext );
             }
             catch( RuntimeException | Error e )
             {
@@ -129,6 +128,12 @@ public class JScriptContext
             //context.initStandardObjects(getScope());
         }
 
+        ensureExtensionsLoaded( threadContext );
+        return threadContext;
+    }
+
+    private static void ensureExtensionsLoaded(Context threadContext)
+    {
         // A thread can create its Rhino scope before the JavaScript plugin starts.
         JScriptVisiblePlugin plugin = JScriptVisiblePlugin.getInstance();
         if( plugin != null )
@@ -140,7 +145,6 @@ public class JScriptContext
                 loadExtensions(plugin, threadContext, threadScope);
             }
         }
-        return threadContext;
     }
 
     public static void setContext( Context ctx )
