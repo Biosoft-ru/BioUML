@@ -480,14 +480,24 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
 
     public boolean isFunctionCalled(String funName)
     {
-        for( String value : diagram.recursiveStream().select( Node.class ).map( n -> WorkflowUtil.getExpression( n ) ) )
+        for( Node node : diagram.recursiveStream().select( Node.class ) )
         {
-            if( value != null && value.toString().contains( funName ) )
+            String expression = WorkflowUtil.getExpression( node );
+            if( expression != null && expression.contains( funName ) )
+                return true;
+
+            String defaultValue = WorkflowUtil.getDefaultValue( node );
+            if( defaultValue != null && defaultValue.contains( funName ) )
                 return true;
         }
 
         for( Compartment compartment : diagram.recursiveStream().select( Compartment.class ).filter( c -> WorkflowUtil.isTask( c ) ) )
         {
+            if( containsFunction( WorkflowUtil.getRuntime( compartment ), funName )
+                    || containsFunction( WorkflowUtil.getRequirements( compartment ), funName )
+                    || containsFunction( WorkflowUtil.getHints( compartment ), funName ) )
+                return true;
+
             Object before = WorkflowUtil.getBeforeCommand( compartment );
             if( before instanceof ExpressionInfo[] )
             {
@@ -497,9 +507,14 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
                         return true;
                 }
             }
-
         }
         return false;
+    }
+
+    private static boolean containsFunction(Map<String, String> properties, String funName)
+    {
+        return properties != null && properties.values().stream()
+                .anyMatch( value -> value != null && value.contains( funName ) );
     }
 
     public boolean isFunctionCalledInCommand(String funName)
