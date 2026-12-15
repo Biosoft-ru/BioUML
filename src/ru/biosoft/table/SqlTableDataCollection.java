@@ -898,24 +898,25 @@ public class SqlTableDataCollection extends TableDataCollection implements SqlDa
 
     private void readBatch( List<String> batch, Map<String, RowDataElement> result ) throws SQLException, BiosoftSQLException
     {
-        String inList = StreamEx.of( batch ).map( SqlUtil::quoteString ).joining( "," );
-        Statement st = SqlUtil.createStatement( getConnection() );
-        ResultSet rs = null;
-        try
+        StringBuilder sql = new StringBuilder( "SELECT * FROM " ).append( SqlUtil.quoteIdentifier( tableId ) )
+                .append( " WHERE " ).append( SqlUtil.quoteIdentifier( ROW_ID_COLUMN ) )
+                .append( " IN (" ).append( String.join( ",", Collections.nCopies( batch.size(), "?" ) ) )
+                .append( ')' );
+        try( PreparedStatement st = getConnection().prepareStatement( sql.toString() ) )
         {
-            rs = SqlUtil.executeAndAdvance( st, query( "SELECT * FROM $table$ WHERE $idColumn$ IN (" + inList + ")" ) );
-            while( rs != null && rs.next() )
+            for( int i = 0; i < batch.size(); i++ )
+                st.setString( i + 1, batch.get( i ) );
+            try( ResultSet rs = st.executeQuery() )
             {
-                String name = rs.getString( 1 );
-                RowDataElement de = createRow( name, rs );
-                result.put( name, de );
-                if( v_cache != null )
-                    v_cache.put( name, de );
+                while( rs.next() )
+                {
+                    String name = rs.getString( 1 );
+                    RowDataElement de = createRow( name, rs );
+                    result.put( name, de );
+                    if( v_cache != null )
+                        v_cache.put( name, de );
+                }
             }
-        }
-        finally
-        {
-            SqlUtil.close( st, rs );
         }
     }
 
