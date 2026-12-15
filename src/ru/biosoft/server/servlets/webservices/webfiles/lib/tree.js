@@ -396,7 +396,7 @@ function refreshTreeBranch(element, useParent, noBackLinks)
     var elementObj = getTreeNode(element);
     if (!elementObj && useParent) 
     {
-        refreshTreeBranch(getElementPath(element), useParent);
+        refreshTreeBranch(getElementPath(element), useParent, noBackLinks);
         elementObj = getTreeNode(element);
     }
     if(!elementObj) return;
