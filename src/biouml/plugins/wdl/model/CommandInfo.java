@@ -15,9 +15,14 @@ public class CommandInfo
     
     public CommandInfo()
     {
-        
+
     }
-    
+
+    public CommandInfo(String script)
+    {
+        this.script = script;
+    }
+
     public CommandInfo(String script, String wdlType)
     {
         this.script = script;
