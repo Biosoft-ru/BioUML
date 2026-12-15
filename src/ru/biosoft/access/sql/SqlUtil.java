@@ -832,12 +832,22 @@ public class SqlUtil
      * @param username
      * @param password
      * @throws BiosoftSQLException
+     * IDENTIFIED BY removed from GRANT statement in MySQL 8.0
      */
     public static void createDatabase(Connection adminConnection, String database, String username, String password) throws BiosoftSQLException
     {
         execute(adminConnection, "CREATE DATABASE "+quoteIdentifier(database));
-        execute(adminConnection, "GRANT ALL ON "+quoteIdentifier(database)+".* TO "+quoteString(username)+"@'%' IDENTIFIED BY "+quoteString(password));
-        execute(adminConnection, "GRANT ALL ON "+quoteIdentifier(database)+".* TO "+quoteString(username)+"@'localhost' IDENTIFIED BY "+quoteString(password));
+        if(isMysql8OrGreater(adminConnection))
+        {
+            execute( adminConnection, "CREATE USER IF NOT EXISTS " + quoteString( username ) + " IDENTIFIED BY " + quoteString( password ) );
+            execute( adminConnection, "ALTER USER " + quoteString( username ) + " IDENTIFIED BY " + quoteString( password ) );
+            execute( adminConnection, "GRANT ALL ON " + quoteIdentifier( database ) + ".* TO " + quoteString( username ) );
+        }
+        else
+        {
+            execute(adminConnection, "GRANT ALL ON "+quoteIdentifier(database)+".* TO "+quoteString(username)+"@'%' IDENTIFIED BY "+quoteString(password));
+            execute(adminConnection, "GRANT ALL ON "+quoteIdentifier(database)+".* TO "+quoteString(username)+"@'localhost' IDENTIFIED BY "+quoteString(password));
+        }
     }
     
     public static Function<String, String> getStringByName(ResultSet rs) throws BiosoftSQLException
@@ -875,6 +885,18 @@ public class SqlUtil
         String sql = "SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS "
                 + "WHERE table_schema=" + quoteString( database ) + " AND table_name=" + quoteString( table ) + " AND index_name=" + quoteString( indexName );
         return queryInt( c, sql ) > 0;
+    }
+
+    private static boolean isMysql8OrGreater(Connection con)
+    {
+        try
+        {
+            return con.getMetaData().getDatabaseMajorVersion() >= 8;
+        }
+        catch (SQLException e)
+        {
+            throw new BiosoftSQLException( e );
+        }
     }
 
 }
