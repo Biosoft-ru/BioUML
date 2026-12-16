@@ -1113,15 +1113,16 @@ function DataCollection(completeName)
                 return;
             }
         }
-        this.validPending = [callback];
+        var request = this.validPending = [callback];
         this.validPendingSince = Date.now();
         var finish = function()
         {
-            var pending = _this.validPending;
+            if(_this.validPending !== request)
+                return; //This response belongs to a check superseded by a restart
             _this.validPending = null;
             var result = _this.valid == null ? false : _this.valid;
-            for(var i = 0; i < pending.length; i++)
-                pending[i](result);
+            for(var i = 0; i < request.length; i++)
+                request[i](result);
         };
         var requestValidity = function()
         {
