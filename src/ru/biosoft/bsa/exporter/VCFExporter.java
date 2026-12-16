@@ -4,6 +4,7 @@ import java.io.File;
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -403,7 +404,10 @@ public class VCFExporter extends TrackExporter
             Class<?> type = properties.getProperty( propertyName ).getType();
             pw.println("##FORMAT=<ID="+formatField.getKey()+",Number=.,Type="+(type==Integer.class?"Integer":type==Float.class?"Float":type==Double.class?"Float":"String")+",Description=\""+formatField.getKey()+"\">");
         }
-        for( Entry<String, String> contigField : vcfInfo.contigFields.entrySet() )
+        List<Entry<String, String>> contigs = new ArrayList<>( vcfInfo.contigFields.entrySet() );
+        // sort contigs in natural order (chr1, chr2, ..., chr10) instead of lexicographic (chr1, chr10, chr2)
+        contigs.sort( Comparator.comparing( e -> convertChromosomeName( e.getKey() ), VCFExporter::naturalCompare ) );
+        for( Entry<String, String> contigField : contigs )
         {
             pw.println( "##contig=<ID=" + convertChromosomeName( contigField.getKey() ) + ",length=" + contigField.getValue() + ">" );
         }
@@ -423,7 +427,57 @@ public class VCFExporter extends TrackExporter
         if(chr.equals("MT")) chr = "M";
         if( getParameters().isPrependChrPrefix() && !chr.startsWith( "chr" ) )
             chr = "chr" + chr;
+        if( !getParameters().isPrependChrPrefix() && chr.startsWith( "chr" ) )
+            chr = chr.substring( "chr".length() );
         return chr;
+    }
+
+    /**
+     * Compares two strings treating embedded digit sequences as numbers,
+     * so that e.g. "chr2" sorts before "chr10" (natural/version order).
+     */
+    public static int naturalCompare(String a, String b)
+    {
+        int i1 = 0, i2 = 0;
+        int n1 = a.length(), n2 = b.length();
+        while( i1 < n1 && i2 < n2 )
+        {
+            char c1 = a.charAt( i1 );
+            char c2 = b.charAt( i2 );
+            if( Character.isDigit( c1 ) && Character.isDigit( c2 ) )
+            {
+                int start1 = i1;
+                int start2 = i2;
+                while( i1 < n1 && Character.isDigit( a.charAt( i1 ) ) )
+                    i1++;
+                while( i2 < n2 && Character.isDigit( b.charAt( i2 ) ) )
+                    i2++;
+                // skip leading zeros so that "chr01" and "chr1" compare equal
+                while( start1 < i1 - 1 && a.charAt( start1 ) == '0' )
+                    start1++;
+                while( start2 < i2 - 1 && b.charAt( start2 ) == '0' )
+                    start2++;
+                int length1 = i1 - start1;
+                int length2 = i2 - start2;
+                if( length1 != length2 )
+                    return length1 - length2;
+                for( int i = 0; i < length1; i++ )
+                {
+                    char d1 = a.charAt( start1 + i );
+                    char d2 = b.charAt( start2 + i );
+                    if( d1 != d2 )
+                        return d1 - d2;
+                }
+            }
+            else
+            {
+                if( c1 != c2 )
+                    return c1 - c2;
+                i1++;
+                i2++;
+            }
+        }
+        return ( n1 - i1 ) - ( n2 - i2 );
     }
 
     @Override
