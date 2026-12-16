@@ -7,6 +7,9 @@ var treeActions;
 var treeInProcess = false;
 var maxItemsToLoad = 150;
 var tabChangeListeners = new Array();
+// Increments on every tree selection so that stale asynchronous
+// target-path resolutions can be discarded
+var treeSelectionRequestId = 0;
 
 //JSUPDATE
 //Commented, context problem does not seem to exist 
@@ -117,10 +120,12 @@ function createTreeObject(root, treeContainerId)
           
           'plugins' : ['contextmenu', 'changed'],
           'contextmenu' : {
-              'items' : function(node) {
-                  return getContextMenu(node);
+              'items' : function(node, callback) {
+                  //Computed asynchronously: resolving target paths and validity
+                  //no longer blocks the right-click (jsTree shows the menu on callback)
+                  getContextMenu(node, callback);
               }
-          }       
+          }
     });
 
     treeInstance.on('changed.jstree', function (e, data) {
@@ -137,16 +142,22 @@ function createTreeObject(root, treeContainerId)
             if(!_treeInProcess)
             {
                 storeLastOpenPath(path);
-                path = getTargetPath(path); 
-                if(data && data.selected && data.selected.length) {
-                    if(data.selected.length == 1)
-                    {
-                        showElementInfo(path);
-                        loadElementDescription(path);
+                var requestId = ++treeSelectionRequestId;
+                //Resolve the real path asynchronously, so a slow server response does not block the UI
+                getTargetPathAsync(path, function(targetPath)
+                {
+                    if(requestId != treeSelectionRequestId)
+                        return; //Selection has changed while the path was being resolved
+                    if(data && data.selected && data.selected.length) {
+                        if(data.selected.length == 1)
+                        {
+                            showElementInfo(targetPath);
+                            loadElementDescription(targetPath);
+                        }
+                        else
+                            updateContextToolbar(null, null, data.selected.map(function(el){return el.substring(4)}));
                     }
-                    else
-                        updateContextToolbar(null, null, data.selected.map(function(el){return el.substring(4)}));
-                }
+                });
             }
         }
         else if (data.node.id.indexOf("#et_") == 0) 
@@ -156,17 +167,20 @@ function createTreeObject(root, treeContainerId)
             setTimeout(function()
             {
                 var path = data.node.id.substring(4);
-                var dc = getTargetCollection(path);
                 var parentId = data.instance.get_parent(data.node);
                 var parentNode = data.instance.get_node(parentId);
                 //TODO: not a good way to take totalSize
                 var totalSize = data.node.original.totalSize;
                 var size = parentNode.children.length - 1;
-                
+
                 //TODO: prev node before "Load next" was selected in older version, is it fine?
-                dc.getElementInfoRange(size, size + maxItemsToLoad, function(nameList){
-                    data.instance.delete_node(data.node);
-                    new AddNameListCallback(data.instance, parentNode, dc, totalSize).func(nameList);
+                getTargetCollectionAsync(path, function(dc)
+                {
+                    if(!dc) return;
+                    dc.getElementInfoRange(size, size + maxItemsToLoad, function(nameList){
+                        data.instance.delete_node(data.node);
+                        new AddNameListCallback(data.instance, parentNode, dc, totalSize).func(nameList);
+                    });
                 });
             }, 100);
         }
@@ -175,7 +189,7 @@ function createTreeObject(root, treeContainerId)
         if(data.instance.creatingItem) return;
         data.node.state.loaded = false;
         var path = getTreeNodePath(data.node);
-        getTargetCollection(path).invalidateCollection();
+        getTargetCollectionAsync(path, function(dc){ if(dc) dc.invalidateCollection(); });
     }).on('dblclick.jstree', function(e){
         //jstree does not support doubleclick propagation to nodes, so here it's just jquery event without tree node passed
         if(e.target && e.target.id)
@@ -202,27 +216,56 @@ function createTreeObject(root, treeContainerId)
 }
 
 
-function getContextMenu(node)
+//Increments on every context-menu request so that a slow response cannot
+//open or replace a menu belonging to a newer request
+var contextMenuRequestId = 0;
+
+function getContextMenu(node, callback)
 {
     //var path = getTreeNodePath(node);
     var treeObject = getTreeObject(getTreeNodePath(node));
     var selectedNodes = treeObject.jstree("get_selected", true);
     var paths = selectedNodes.map(function(selNode){return getTreeNodePath(selNode);});
+    if(!callback)
+        return buildContextMenu(resolveActionPathsSync(paths));
+    //Resolve the expensive parts (target paths and validity) asynchronously,
+    //then evaluate action visibility with the cached values
+    var requestId = ++contextMenuRequestId;
+    var selectionId = treeSelectionRequestId;
+    resolveActionPaths(paths, function(resolvedPaths){
+        if(requestId != contextMenuRequestId)
+            return; //A newer menu has been requested in the meantime
+        if(selectionId != treeSelectionRequestId)
+            return; //The selection has changed since the menu was requested
+        callback(buildContextMenu(resolvedPaths));
+    });
+}
+
+/*
+ * Fallback synchronous resolution used only when no callback is provided
+ */
+function resolveActionPathsSync(paths)
+{
+    return paths.map(function(path){
+        if(!path)
+            return {path: path, targetPath: null, isValid: false};
+        var dc = getDataCollection(path);
+        return {path: path, isValid: dc.isValid(), targetPath: getTargetPath(path)};
+    });
+}
+
+function buildContextMenu(resolvedPaths)
+{
     var visibleActions = {};
     _.each(treeActions, function(action){
         if(isActionAvailable(action.id))
         {
-            if(!action.multi && paths.length > 1 )
+            if(!action.multi && resolvedPaths.length > 1 )
                 return -1;
-            var allVisible = paths.every(function(path){
-                var dc = getDataCollection(path);
+            var allVisible = resolvedPaths.every(function(rp){
                 //some actions can be applied to invalid elements (like remove or changeType)
-                var isValid = dc.isValid(); 
-                
-                //if(!pathDC.isValid())
-                //    return false;
-                var actionPath = (action.useOriginalPath || !isValid) ? path : getTargetPath(path);
-                if(isValid || action.allowInvalid)
+                var actionPath = (action.useOriginalPath || !rp.isValid) ? rp.path : rp.targetPath;
+                if(rp.isValid || action.allowInvalid)
                     return action.isVisible(actionPath) === true;
                 else
                     return false;
@@ -230,9 +273,6 @@ function getContextMenu(node)
             if(allVisible)
                 visibleActions[action.id] = action;
         }
-//        if(isActionAvailable(action.id) &&
-//                action.isVisible(action.useOriginalPath?path:getTargetPath(path)) === true)
-//            visibleActions[action.id] = action;
     });
     return visibleActions;
 }
@@ -877,6 +917,8 @@ function AddNameListCallback(treeObject, parentNode, dc, totalSize)
 function createTreeElements(parentPath, nameList, dc)
 {
     var elements = [];
+    //Hoisted out of the loop: getTargetPath may issue blocking requests on the first call
+    var inUserProjects = currentProjectPath && getTargetPath(parentPath) == appInfo.userProjectsPath;
     for(var i = 0; i < nameList.length; i++)
     {
         var title = nameList[i].name;
@@ -908,7 +950,7 @@ function createTreeElements(parentPath, nameList, dc)
             element.li_attr = {"class": "active_node"};
         }
         
-        if(getTargetPath(parentPath) == appInfo.userProjectsPath && currentProjectPath && getElementName(currentProjectPath) == nameList[i].name)
+        if(inUserProjects && getElementName(currentProjectPath) == nameList[i].name)
         {
             if(!element.li_attr)
                 element.li_attr = {}; 

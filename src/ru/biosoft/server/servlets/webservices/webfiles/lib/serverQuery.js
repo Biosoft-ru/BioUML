@@ -227,7 +227,9 @@ function queryBioUML(servletPath, parameters, success, failure)
 function queryBioUMLWithCallback(servletPath, parameters, success, failure, callback)
 {
     if(callback != undefined)
-        queryBioUML(servletPath, parameters, function() {callback(success());}, function() {callback(failure());});
+        //Pass the response data through: success/failure functions expect it
+        //(e.g. loadClassHierarchy parses data.values)
+        queryBioUML(servletPath, parameters, function(data) {callback(success(data));}, function(data) {callback(failure(data));});
     else
     {
         data = queryBioUML(servletPath, parameters, undefined, function(){});
