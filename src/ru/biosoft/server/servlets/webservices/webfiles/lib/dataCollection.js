@@ -31,6 +31,8 @@ function DataCollection(completeName)
     // If false, DataElementPathDialog may disable 'Ok' button
     this.enabled = true;
     this.valid = null;
+    //Callbacks waiting for the in-flight validity check (isValidAsync)
+    this.validPending = null;
     
     //listeners
     this.changeListeners = new Array();
@@ -184,22 +186,22 @@ function DataCollection(completeName)
         }
     };
     
-    this.getElementInfoAt = function(index, callback)
+    this.getElementInfoAt = function(index, callback, silent)
     {
         if(callback)
         {
             this.getElementInfoRange(index, index+1, function(info)
             {
                 callback(info?info[0]:undefined, this.enabled);
-            });
+            }, silent);
         } else
         {
             var info = this.getElementInfoRange(index, index+1);
             return info?info[0]:undefined;
         }
     };
-    
-    this.getElementInfoRange = function(from, to, callback)
+
+    this.getElementInfoRange = function(from, to, callback, silent)
     {
         var newFrom = Math.floor(from/NAME_LIST_CHUNK_SIZE)*NAME_LIST_CHUNK_SIZE;
         var newTo = Math.floor((to-1)/NAME_LIST_CHUNK_SIZE)*NAME_LIST_CHUNK_SIZE+NAME_LIST_CHUNK_SIZE;
@@ -232,9 +234,12 @@ function DataCollection(completeName)
         {
             // On an error response fillElementInfo leaves nameList untouched (undefined),
             // so the slice must be guarded and the failure handler must still call back,
-            // otherwise callers waiting for the result (e.g. isValidAsync) would hang
+            // otherwise callers waiting for the result (e.g. isValidAsync) would hang.
+            // Validity checks pass silent=true: an expected rejection (e.g. a listing
+            // request for a non-collection element) must not open an error dialog.
             var failureCallback = function(data) {
-                logger.error(data.message);
+                if(!silent)
+                    logger.error(data.message);
                 fillElementInfo(data);
                 callback(_this.nameList == undefined ? [] : _this.nameList.slice(from, to), _this.enabled);
             };
@@ -1076,8 +1081,12 @@ function DataCollection(completeName)
 
     /*
      * Asynchronous variant of isValid: does not block the UI on the first call.
-     * On error reports false (like the synchronous isValid does after a failed
-     * request) and always resets the logger quiet mode.
+     * - Concurrent callers share a single pending request.
+     * - A non-collection element answers false without a request: the server
+     *   rejects a collection listing request for it (DataElementInvalidTypeException).
+     * - Errors of this check are never reported to the logger (no error dialog),
+     *   independently of the global quiet-mode flag; on error it reports false,
+     *   like the synchronous isValid does after a failed request.
      */
     this.isValidAsync = function(callback)
     {
@@ -1086,24 +1095,61 @@ function DataCollection(completeName)
             callback(this.valid);
             return;
         }
-        logger.setQuietMode(true);
-        var finished = false;
+        if(this.validPending != null)
+        {
+            this.validPending.push(callback);
+            return;
+        }
+        this.validPending = [callback];
         var finish = function()
         {
-            if(finished) return;
-            finished = true;
-            logger.setQuietMode(false);
-            callback(_this.valid == null ? false : _this.valid);
+            var pending = _this.validPending;
+            _this.validPending = null;
+            var result = _this.valid == null ? false : _this.valid;
+            for(var i = 0; i < pending.length; i++)
+                pending[i](result);
         };
-        try
+        var requestValidity = function()
         {
-            this.getElementInfoAt(0, finish);
-        }
-        catch(e)
+            //silent: a failed validity check must not open an error dialog
+            _this.getElementInfoAt(0, function()
+            {
+                finish();
+            }, true);
+        };
+        this.getClassAsync(function(cls)
         {
-            //Do not leave the logger in quiet mode nor the caller hanging
-            finish();
-        }
+            if(cls == undefined || cls == null)
+            {
+                //Class unknown: fall back to the request
+                requestValidity();
+                return;
+            }
+            var proceed = function(isCollection)
+            {
+                if(isCollection)
+                    requestValidity();
+                else
+                {
+                    //The server would reject a listing request for this element
+                    _this.valid = false;
+                    finish();
+                }
+            };
+            if(cls == "ru.biosoft.access.core.DataCollection")
+                proceed(true);
+            else
+                instanceOf(cls, "ru.biosoft.access.core.DataCollection", function(result)
+                {
+                    if(result == undefined)
+                    {
+                        //The class hierarchy could not be loaded: fall back to the request
+                        requestValidity();
+                        return;
+                    }
+                    proceed(result);
+                });
+        });
     }
     
     

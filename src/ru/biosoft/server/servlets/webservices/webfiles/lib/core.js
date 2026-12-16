@@ -440,6 +440,7 @@ function instanceOf(childClass, parentClass, callback)
     }
     function loadClassHierarchy(className, callback)
     {
+        var loaded = false;
         return queryBioUMLWithCallback('web/data',
         {
             service: "access.service",
@@ -449,9 +450,15 @@ function instanceOf(childClass, parentClass, callback)
         {
             var result = $.evalJSON(data.values);
             instanceOf.parseClasses(result);
+            loaded = true;
         }, function(data)
         {
-        }, callback);
+        }, function()
+        {
+            //Tell the caller whether the hierarchy could be loaded: a failed
+            //load must not be interpreted as "not an instance of"
+            if(callback) callback(loaded);
+        });
     }
     var checkInstanceOf = function()
     {
@@ -479,11 +486,14 @@ function instanceOf(childClass, parentClass, callback)
         }
         return false;
     };
-    if(!instanceOf.classHierarchy[childClass]) 
+    if(!instanceOf.classHierarchy[childClass])
     {
         if(callback)
         {
-            loadClassHierarchy(childClass, function() {callback(checkInstanceOf());});
+            //When the hierarchy could not be loaded, pass undefined instead of
+            //false: callers must be able to distinguish "not an instance" from
+            //"unknown" and must not cache a negative answer
+            loadClassHierarchy(childClass, function(loaded) {callback(loaded ? checkInstanceOf() : undefined);});
             return;
         }
         loadClassHierarchy(childClass);
