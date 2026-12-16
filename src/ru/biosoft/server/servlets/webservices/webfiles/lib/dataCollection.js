@@ -31,6 +31,8 @@ function DataCollection(completeName)
     // If false, DataElementPathDialog may disable 'Ok' button
     this.enabled = true;
     this.valid = null;
+    //Callbacks waiting for the in-flight validity check (isValidAsync)
+    this.validPending = null;
     
     //listeners
     this.changeListeners = new Array();
@@ -187,22 +189,22 @@ function DataCollection(completeName)
         }
     };
     
-    this.getElementInfoAt = function(index, callback)
+    this.getElementInfoAt = function(index, callback, silent)
     {
         if(callback)
         {
             this.getElementInfoRange(index, index+1, function(info)
             {
                 callback(info?info[0]:undefined, this.enabled);
-            });
+            }, silent);
         } else
         {
             var info = this.getElementInfoRange(index, index+1);
             return info?info[0]:undefined;
         }
     };
-    
-    this.getElementInfoRange = function(from, to, callback)
+
+    this.getElementInfoRange = function(from, to, callback, silent)
     {
         var newFrom = Math.floor(from/NAME_LIST_CHUNK_SIZE)*NAME_LIST_CHUNK_SIZE;
         var newTo = Math.floor((to-1)/NAME_LIST_CHUNK_SIZE)*NAME_LIST_CHUNK_SIZE+NAME_LIST_CHUNK_SIZE;
@@ -233,10 +235,21 @@ function DataCollection(completeName)
         };
         if(callback)
         {
+            // On an error response fillElementInfo leaves nameList untouched (undefined),
+            // so the slice must be guarded and the failure handler must still call back,
+            // otherwise callers waiting for the result (e.g. isValidAsync) would hang.
+            // Validity checks pass silent=true: an expected rejection (e.g. a listing
+            // request for a non-collection element) must not open an error dialog.
+            var failureCallback = function(data) {
+                if(!silent)
+                    logger.error(data.message);
+                fillElementInfo(data);
+                callback(_this.nameList == undefined ? [] : _this.nameList.slice(from, to), _this.enabled);
+            };
             queryService("access.service", 29, parameters, function(data) {
                 fillElementInfo(data);
-                callback(_this.nameList.slice(from, to), this.enabled);
-            });
+                callback(_this.nameList == undefined ? [] : _this.nameList.slice(from, to), _this.enabled);
+            }, failureCallback);
         } else
         {
             fillElementInfo(queryService("access.service", 29, parameters));
@@ -255,6 +268,43 @@ function DataCollection(completeName)
             thisClass = parent == null?"ru.biosoft.access.core.DataCollection":parent.getChildClass(getElementName(this.completeName));
         }
         return thisClass;
+    };
+
+    /*
+     * Asynchronous variant of getClass: never blocks the UI.
+     * Uses the parent's already loaded name list when the element is in it
+     * (no request); otherwise loads the parent's entry for this element
+     * asynchronously. Calls back with undefined when the class could not be
+     * determined (the caller then must not cache a negative answer).
+     */
+    this.getClassAsync = function(callback)
+    {
+        if(thisClass !== undefined)
+        {
+            callback(thisClass);
+            return;
+        }
+        var parent = getDataCollection(getElementPath(this.completeName));
+        if(parent == null)
+        {
+            thisClass = "ru.biosoft.access.core.DataCollection";
+            callback(thisClass);
+            return;
+        }
+        var name = getElementName(this.completeName);
+        //A hit in the parent's loaded name list needs no request
+        if(parent.nameList != undefined && parent.nameMap[name] !== undefined)
+        {
+            var knownInfo = parent.nameList[parent.nameMap[name]];
+            thisClass = knownInfo ? knownInfo["class"] : undefined;
+            callback(thisClass);
+            return;
+        }
+        parent.getElementInfo(name, function(info)
+        {
+            thisClass = info ? info["class"] : undefined;
+            callback(thisClass);
+        });
     };
     
     this.getChildClass = function(name)
@@ -343,19 +393,47 @@ function DataCollection(completeName)
             }
             return this.linkTarget;
         }
-        if (this.linkTarget === undefined) 
+        if (this.linkTarget === undefined)
         {
-            if(!instanceOf(this.getClass(), "ru.biosoft.access.core.DataCollection"))
+            //Asynchronous path: resolve the class without blocking first.
+            //The server rejects a collection listing request for an element
+            //that is not a collection (DataElementInvalidTypeException), so
+            //such elements must not get the request at all. When the class
+            //cannot be determined, nothing is cached and the next call retries.
+            this.getClassAsync(function(cls)
             {
-                this.linkTarget = null;
-                callback(_this.linkTarget);
-            }
-            this.getElementInfoAt(0, function()
-            {
-                callback(_this.linkTarget);
+                if(cls == undefined || cls == null)
+                {
+                    callback(undefined);
+                    return;
+                }
+                var isCollection = function(result)
+                {
+                    if(result == undefined)
+                    {
+                        //The class hierarchy could not be loaded: do not cache
+                        //a negative answer, the next call will retry
+                        callback(undefined);
+                        return;
+                    }
+                    if(!result)
+                    {
+                        _this.linkTarget = null;
+                        callback(null);
+                        return;
+                    }
+                    _this.getElementInfoAt(0, function()
+                    {
+                        callback(_this.linkTarget);
+                    });
+                };
+                if(cls == "ru.biosoft.access.core.DataCollection")
+                    isCollection(true);
+                else
+                    instanceOf(cls, "ru.biosoft.access.core.DataCollection", isCollection);
             });
         }
-        else 
+        else
         {
             callback(_this.linkTarget);
         }
@@ -506,7 +584,7 @@ function DataCollection(completeName)
      */
     this.remove = function(name)
     {
-        if (this.elements[name]) 
+        if (this.elements[name])
         {
             this.elements[name].fireRemoved();
             delete this.elements[name];
@@ -1002,6 +1080,98 @@ function DataCollection(completeName)
             logger.setQuietMode(false);
         }
         return this.valid;
+    }
+
+    /*
+     * Asynchronous variant of isValid: does not block the UI on the first call.
+     * - Concurrent callers share a single pending request.
+     * - A non-collection element answers true without a request: the server
+     *   rejects a collection listing request for it (DataElementInvalidTypeException),
+     *   and fillElementInfo treats that rejection as "still valid" for
+     *   non-collections - this answer must match the synchronous isValid.
+     * - Errors of this check are never reported to the logger (no error dialog),
+     *   independently of the global quiet-mode flag; on error it reports the
+     *   same value the synchronous isValid would end up with.
+     */
+    this.isValidAsync = function(callback)
+    {
+        if(this.valid != null)
+        {
+            callback(this.valid);
+            return;
+        }
+        if(this.validPending != null)
+        {
+            //Self-heal: if the in-flight check never completed (e.g. the session
+            //expired and neither the success nor the failure handler ran), the
+            //pending list would queue callers forever; restart it after a long timeout
+            if(Date.now() - this.validPendingSince > 60000)
+            {
+                var stale = this.validPending;
+                this.validPending = null;
+                for(var s = 0; s < stale.length; s++)
+                    stale[s](false);
+            }
+            else
+            {
+                this.validPending.push(callback);
+                return;
+            }
+        }
+        var request = this.validPending = [callback];
+        this.validPendingSince = Date.now();
+        var finish = function()
+        {
+            if(_this.validPending !== request)
+                return; //This response belongs to a check superseded by a restart
+            _this.validPending = null;
+            var result = _this.valid == null ? false : _this.valid;
+            for(var i = 0; i < request.length; i++)
+                request[i](result);
+        };
+        var requestValidity = function()
+        {
+            //silent: a failed validity check must not open an error dialog
+            _this.getElementInfoAt(0, function()
+            {
+                finish();
+            }, true);
+        };
+        this.getClassAsync(function(cls)
+        {
+            if(cls == undefined || cls == null)
+            {
+                //Class unknown: fall back to the request
+                requestValidity();
+                return;
+            }
+            var proceed = function(isCollection)
+            {
+                if(isCollection)
+                    requestValidity();
+                else
+                {
+                    //The server would reject a listing request for this element;
+                    //a rejection means "still valid" for non-collections
+                    //(see fillElementInfo), so answer true without requesting
+                    _this.valid = true;
+                    finish();
+                }
+            };
+            if(cls == "ru.biosoft.access.core.DataCollection")
+                proceed(true);
+            else
+                instanceOf(cls, "ru.biosoft.access.core.DataCollection", function(result)
+                {
+                    if(result == undefined)
+                    {
+                        //The class hierarchy could not be loaded: fall back to the request
+                        requestValidity();
+                        return;
+                    }
+                    proceed(result);
+                });
+        });
     }
     
     
