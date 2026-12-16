@@ -81,7 +81,7 @@ $helper.getExternalInput($externalParameter)
 #######################################TASKS###########################################
 #######################################################################################
 #foreach( $task in $helper.getTasks())
-process $task.getName() {
+process $helper.getNextflowCallableName($task) {
 $helper.printDirectives($task, "  ")
 #set ($inputs = $helper.getOrderedInputs($task))
 #if ($inputs.size() > 0)
@@ -117,7 +117,7 @@ $BR  $scriptType:
 ###################################WORKFLOWS###########################################
 #######################################################################################
 #foreach ( $workflow in $helper.getWorkflows() )
-workflow $helper.getWorkflowName($workflow) {
+workflow $helper.getNextflowCallableName($workflow) {
 #set ($externalParameters = $helper.getExternalParameters($workflow))
 #if ($externalParameters.size() > 0)
 $BR  take:
@@ -151,8 +151,9 @@ $BR  emit:
 #end
 ################################ENTRY WORKFLOW#########################################
 #if ( $helper.getWorkflows().size() > 0 )
+#set ($entryParameters = $helper.getEntryParameters())
 workflow {
-    $helper.getWorkflowName($diagram) ( #foreach($ep in $externalParameters)$helper.getEntryInput($ep)#comma($externalParameters) #end )
+    $helper.getEntryWorkflowName() ( #foreach($ep in $entryParameters)$helper.getEntryInput($ep)#comma($entryParameters) #end )
     $helper.generateWorkflowPublish( $diagram )
 }
 #end
