@@ -150,13 +150,127 @@ function getTargetCollection(path)
 
 /**
  * Returns real path (following symlinks if any)
- * Warning: may block if some collections on the way weren't loaded before
+ * Warning: may block if some collections on the way weren't loaded before.
+ * Resolved link targets are cached on the collection instances (linkTarget),
+ * so repeated lookups of an already resolved path do not issue requests.
  * @param path
  */
 function getTargetPath(path)
 {
     var dc = getTargetCollection(path);
     return dc == null ? null : dc.completeName;
+}
+
+/**
+ * Returns real path (following symlinks if any) without blocking the UI:
+ * link targets are resolved with callbacks instead of synchronous requests.
+ * Nothing is cached here on purpose: the per-instance linkTarget cache of
+ * already resolved collections serves repeated lookups without requests,
+ * while a failed resolution is simply retried on the next call (caching a
+ * failed resolution would pin a wrong "not a link" answer until the path
+ * is removed or invalidated).
+ * @param path
+ * @param callback function(realPath) called with the resolved path (or null)
+ */
+function getTargetPathAsync(path, callback)
+{
+    if (path == undefined || path == null)
+    {
+        callback(null);
+        return;
+    }
+    var splitPath = getPathComponents(path);
+    var dc = rootMap[splitPath[0]];
+    if (!dc)
+    {
+        dc = new DataCollection(splitPath[0]);
+        rootMap[splitPath[0]] = dc;
+    }
+    resolveLinkThenSegments(dc, splitPath, 1, function(resolved)
+    {
+        callback(resolved == null ? null : resolved.completeName);
+    });
+}
+
+/*
+ * Resolve the link target of the current collection (if any),
+ * then continue walking the remaining path segments
+ */
+function resolveLinkThenSegments(dc, splitPath, index, callback)
+{
+    dc.getLinkTarget(function(linkTarget)
+    {
+        if (linkTarget)
+        {
+            getTargetPathAsync(linkTarget, function(targetPath)
+            {
+                var nextDc = targetPath == null ? getDataCollection(linkTarget) : getDataCollection(targetPath);
+                resolveLinkThenSegments(nextDc, splitPath, index, callback);
+            });
+        }
+        else
+            resolveNextSegment(dc, splitPath, index, callback);
+    });
+}
+
+function resolveNextSegment(dc, splitPath, index, callback)
+{
+    if (index >= splitPath.length)
+    {
+        callback(dc);
+        return;
+    }
+    resolveLinkThenSegments(dc.get(splitPath[index]), splitPath, index + 1, callback);
+}
+
+/**
+ * Returns real collection (following symlinks if any) without blocking the UI
+ * @param path
+ * @param callback function(collection or null)
+ */
+function getTargetCollectionAsync(path, callback)
+{
+    getTargetPathAsync(path, function(targetPath)
+    {
+        callback(targetPath == null ? null : getDataCollection(targetPath));
+    });
+}
+
+/**
+ * Asynchronously resolves target paths and validity of the given paths,
+ * so that action visibility checks (context menu, context toolbar) can use
+ * the resolved values instead of issuing a blocking request per action.
+ * @param paths array of paths (null entries are passed through as-is)
+ * @param callback function(array of {path, targetPath, isValid}) in the same order
+ */
+function resolveActionPaths(paths, callback)
+{
+    var result = [];
+    var resolveNext = function(i)
+    {
+        if (i >= paths.length)
+        {
+            callback(result);
+            return;
+        }
+        var path = paths[i];
+        if (!path)
+        {
+            result.push({path: path, targetPath: null, isValid: false});
+            resolveNext(i + 1);
+            return;
+        }
+        var dc = getDataCollection(path);
+        dc.isValidAsync(function(isValid)
+        {
+            getTargetPathAsync(path, function(targetPath)
+            {
+                result.push({path: path, isValid: isValid, targetPath: targetPath});
+                resolveNext(i + 1);
+            });
+        });
+    };
+    resolveNext(0);
 }
 
 /**
@@ -326,6 +440,7 @@ function instanceOf(childClass, parentClass, callback)
     }
     function loadClassHierarchy(className, callback)
     {
+        var loaded = false;
         return queryBioUMLWithCallback('web/data',
         {
             service: "access.service",
@@ -335,9 +450,17 @@ function instanceOf(childClass, parentClass, callback)
         {
             var result = $.evalJSON(data.values);
             instanceOf.parseClasses(result);
+            loaded = true;
         }, function(data)
         {
-        }, callback);
+        }, callback && function()
+        {
+            //Tell the caller whether the hierarchy could be loaded: a failed
+            //load must not be interpreted as "not an instance of".
+            //Pass undefined when there is no callback: queryBioUMLWithCallback
+            //must then perform the request synchronously, as before
+            callback(loaded);
+        });
     }
     var checkInstanceOf = function()
     {
@@ -365,11 +488,14 @@ function instanceOf(childClass, parentClass, callback)
         }
         return false;
     };
-    if(!instanceOf.classHierarchy[childClass]) 
+    if(!instanceOf.classHierarchy[childClass])
     {
         if(callback)
         {
-            loadClassHierarchy(childClass, function() {callback(checkInstanceOf());});
+            //When the hierarchy could not be loaded, pass undefined instead of
+            //false: callers must be able to distinguish "not an instance" from
+            //"unknown" and must not cache a negative answer
+            loadClassHierarchy(childClass, function(loaded) {callback(loaded ? checkInstanceOf() : undefined);});
             return;
         }
         loadClassHierarchy(childClass);
