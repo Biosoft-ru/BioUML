@@ -150,11 +150,26 @@ function getTargetCollection(path)
 
 /*
  * Cache of resolved real paths (original path -> real path).
- * Symlink targets rarely change within a session and the per-collection
- * linkTarget cache used by getTargetCollection is never cleared,
- * so this cache has the same staleness characteristics as the existing behavior.
+ * Entries are dropped by invalidateTargetPathCache when a collection is
+ * removed or invalidated, so the cache cannot serve a target of a deleted
+ * or replaced symlink.
  */
 var targetPathCache = {};
+
+/*
+ * Drops cached target-path resolutions for a path and everything under it.
+ * Called from DataCollection.remove and DataCollection.invalidateCollection.
+ */
+function invalidateTargetPathCache(path)
+{
+    if (!path) return;
+    var prefix = path + "/";
+    for (var cached in targetPathCache)
+    {
+        if (cached == path || cached.indexOf(prefix) == 0)
+            delete targetPathCache[cached];
+    }
+}
 
 /**
  * Returns real path (following symlinks if any)
@@ -176,6 +191,10 @@ function getTargetPath(path)
  * Returns real path (following symlinks if any) without blocking the UI.
  * If the path is not known yet, link targets are resolved with callbacks;
  * the result is cached, so subsequent lookups (sync or async) are instant.
+ * Note: for a collection whose class is not resolved yet, the first
+ * getLinkTarget call may still issue a synchronous request to fetch the
+ * class from the parent (usually served from the already loaded name list);
+ * per-instance this happens at most once.
  * @param path
  * @param callback function(realPath) called with the resolved path (or null)
  */

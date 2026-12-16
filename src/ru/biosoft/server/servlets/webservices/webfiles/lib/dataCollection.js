@@ -230,10 +230,18 @@ function DataCollection(completeName)
         };
         if(callback)
         {
+            // On an error response fillElementInfo leaves nameList untouched (undefined),
+            // so the slice must be guarded and the failure handler must still call back,
+            // otherwise callers waiting for the result (e.g. isValidAsync) would hang
+            var failureCallback = function(data) {
+                logger.error(data.message);
+                fillElementInfo(data);
+                callback(_this.nameList == undefined ? [] : _this.nameList.slice(from, to), _this.enabled);
+            };
             queryService("access.service", 29, parameters, function(data) {
                 fillElementInfo(data);
-                callback(_this.nameList.slice(from, to), this.enabled);
-            });
+                callback(_this.nameList == undefined ? [] : _this.nameList.slice(from, to), _this.enabled);
+            }, failureCallback);
         } else
         {
             fillElementInfo(queryService("access.service", 29, parameters));
@@ -504,10 +512,13 @@ function DataCollection(completeName)
      */
     this.remove = function(name)
     {
-        if (this.elements[name]) 
+        if (this.elements[name])
         {
             this.elements[name].fireRemoved();
             delete this.elements[name];
+            //The element (possibly a symlink) is gone: drop any cached
+            //target-path resolution for it, a new element may take this name
+            invalidateTargetPathCache(createPath(this.completeName, name));
             var nameIndex = this.nameMap[name];
             if(nameIndex == undefined)
                 return;
@@ -814,6 +825,9 @@ function DataCollection(completeName)
 
     this.invalidateCollection = function()
     {
+        //Cached target paths under this collection may become stale
+        //(links can be removed, replaced or renamed on the server)
+        invalidateTargetPathCache(this.completeName);
         var validelements = {};
         for (child in this.elements) 
         {
@@ -1003,7 +1017,9 @@ function DataCollection(completeName)
     }
 
     /*
-     * Asynchronous variant of isValid: does not block the UI on the first call
+     * Asynchronous variant of isValid: does not block the UI on the first call.
+     * On error reports false (like the synchronous isValid does after a failed
+     * request) and always resets the logger quiet mode.
      */
     this.isValidAsync = function(callback)
     {
@@ -1013,11 +1029,23 @@ function DataCollection(completeName)
             return;
         }
         logger.setQuietMode(true);
-        this.getElementInfoAt(0, function()
+        var finished = false;
+        var finish = function()
         {
+            if(finished) return;
+            finished = true;
             logger.setQuietMode(false);
-            callback(_this.valid);
-        });
+            callback(_this.valid == null ? false : _this.valid);
+        };
+        try
+        {
+            this.getElementInfoAt(0, finish);
+        }
+        catch(e)
+        {
+            //Do not leave the logger in quiet mode nor the caller hanging
+            finish();
+        }
     }
     
     

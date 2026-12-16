@@ -216,6 +216,10 @@ function createTreeObject(root, treeContainerId)
 }
 
 
+//Increments on every context-menu request so that a slow response cannot
+//open or replace a menu belonging to a newer request
+var contextMenuRequestId = 0;
+
 function getContextMenu(node, callback)
 {
     //var path = getTreeNodePath(node);
@@ -226,7 +230,10 @@ function getContextMenu(node, callback)
         return buildContextMenu(resolveActionPathsSync(paths));
     //Resolve the expensive parts (target paths and validity) asynchronously,
     //then evaluate action visibility with the cached values
+    var requestId = ++contextMenuRequestId;
     resolveActionPaths(paths, function(resolvedPaths){
+        if(requestId != contextMenuRequestId)
+            return; //A newer menu has been requested in the meantime
         callback(buildContextMenu(resolvedPaths));
     });
 }

@@ -32,6 +32,11 @@
             nodePaths = [getTreeNodePath(node)];
         }
         var updateId = ++toolbarUpdateId;
+        //Remove the previous buttons right away: their click handlers are bound
+        //to the previous selection and must not stay clickable while the new
+        //paths are being resolved (otherwise an action could hit the old element)
+        var toolbar = $('#contextToolbar');
+        toolbar.children('.fg-buttonset').remove();
         //Resolve the expensive parts (target paths and validity) asynchronously,
         //so a slow server response does not block the UI on every selection change
         resolveActionPaths(nodePaths, function(resolvedPaths)
@@ -70,8 +75,6 @@
                     }
                 }
             }
-            var toolbar = $('#contextToolbar');
-            toolbar.children('.fg-buttonset').remove();
             toolbar.append(block);
         });
     }
