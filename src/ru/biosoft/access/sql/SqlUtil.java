@@ -836,7 +836,7 @@ public class SqlUtil
      */
     public static void createDatabase(Connection adminConnection, String database, String username, String password) throws BiosoftSQLException
     {
-        execute(adminConnection, "CREATE DATABASE "+quoteIdentifier(database));
+        execute(adminConnection, "CREATE DATABASE "+quoteIdentifier(database)+" CHARACTER SET utf8");
         if(isMysql8OrGreater(adminConnection))
         {
             execute( adminConnection, "CREATE USER IF NOT EXISTS " + quoteString( username ) + " IDENTIFIED BY " + quoteString( password ) );
