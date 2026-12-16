@@ -148,53 +148,27 @@ function getTargetCollection(path)
     return dc;
 }
 
-/*
- * Cache of resolved real paths (original path -> real path).
- * Entries are dropped by invalidateTargetPathCache when a collection is
- * removed or invalidated, so the cache cannot serve a target of a deleted
- * or replaced symlink.
- */
-var targetPathCache = {};
-
-/*
- * Drops cached target-path resolutions for a path and everything under it.
- * Called from DataCollection.remove and DataCollection.invalidateCollection.
- */
-function invalidateTargetPathCache(path)
-{
-    if (!path) return;
-    var prefix = path + "/";
-    for (var cached in targetPathCache)
-    {
-        if (cached == path || cached.indexOf(prefix) == 0)
-            delete targetPathCache[cached];
-    }
-}
-
 /**
  * Returns real path (following symlinks if any)
  * Warning: may block if some collections on the way weren't loaded before.
- * Results are cached, so repeated lookups of the same path do not block.
+ * Resolved link targets are cached on the collection instances (linkTarget),
+ * so repeated lookups of an already resolved path do not issue requests.
  * @param path
  */
 function getTargetPath(path)
 {
-    if (path == undefined || path == null) return null;
-    if (targetPathCache[path] !== undefined) return targetPathCache[path];
     var dc = getTargetCollection(path);
-    var result = dc == null ? null : dc.completeName;
-    if (result != null) targetPathCache[path] = result;
-    return result;
+    return dc == null ? null : dc.completeName;
 }
 
 /**
- * Returns real path (following symlinks if any) without blocking the UI.
- * If the path is not known yet, link targets are resolved with callbacks;
- * the result is cached, so subsequent lookups (sync or async) are instant.
- * Note: for a collection whose class is not resolved yet, the first
- * getLinkTarget call may still issue a synchronous request to fetch the
- * class from the parent (usually served from the already loaded name list);
- * per-instance this happens at most once.
+ * Returns real path (following symlinks if any) without blocking the UI:
+ * link targets are resolved with callbacks instead of synchronous requests.
+ * Nothing is cached here on purpose: the per-instance linkTarget cache of
+ * already resolved collections serves repeated lookups without requests,
+ * while a failed resolution is simply retried on the next call (caching a
+ * failed resolution would pin a wrong "not a link" answer until the path
+ * is removed or invalidated).
  * @param path
  * @param callback function(realPath) called with the resolved path (or null)
  */
@@ -203,11 +177,6 @@ function getTargetPathAsync(path, callback)
     if (path == undefined || path == null)
     {
         callback(null);
-        return;
-    }
-    if (targetPathCache[path] !== undefined)
-    {
-        callback(targetPathCache[path]);
         return;
     }
     var splitPath = getPathComponents(path);
@@ -219,9 +188,7 @@ function getTargetPathAsync(path, callback)
     }
     resolveLinkThenSegments(dc, splitPath, 1, function(resolved)
     {
-        var result = resolved == null ? null : resolved.completeName;
-        if (result != null) targetPathCache[path] = result;
-        callback(result);
+        callback(resolved == null ? null : resolved.completeName);
     });
 }
 

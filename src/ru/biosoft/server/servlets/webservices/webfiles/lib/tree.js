@@ -231,9 +231,12 @@ function getContextMenu(node, callback)
     //Resolve the expensive parts (target paths and validity) asynchronously,
     //then evaluate action visibility with the cached values
     var requestId = ++contextMenuRequestId;
+    var selectionId = treeSelectionRequestId;
     resolveActionPaths(paths, function(resolvedPaths){
         if(requestId != contextMenuRequestId)
             return; //A newer menu has been requested in the meantime
+        if(selectionId != treeSelectionRequestId)
+            return; //The selection has changed since the menu was requested
         callback(buildContextMenu(resolvedPaths));
     });
 }

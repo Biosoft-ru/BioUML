@@ -350,18 +350,17 @@ function DataCollection(completeName)
         }
         if (this.linkTarget === undefined)
         {
-            if(!instanceOf(this.getClass(), "ru.biosoft.access.core.DataCollection"))
-            {
-                this.linkTarget = null;
-                callback(_this.linkTarget);
-                return;
-            }
+            //Asynchronous path: deliberately skip the (potentially blocking)
+            //getClass() check - for a leaf element this costs one extra request,
+            //but the call never blocks the UI. On a failed request linkTarget
+            //stays undefined, so the next call retries instead of caching a
+            //"not a link" answer.
             this.getElementInfoAt(0, function()
             {
                 callback(_this.linkTarget);
             });
         }
-        else 
+        else
         {
             callback(_this.linkTarget);
         }
@@ -516,9 +515,6 @@ function DataCollection(completeName)
         {
             this.elements[name].fireRemoved();
             delete this.elements[name];
-            //The element (possibly a symlink) is gone: drop any cached
-            //target-path resolution for it, a new element may take this name
-            invalidateTargetPathCache(createPath(this.completeName, name));
             var nameIndex = this.nameMap[name];
             if(nameIndex == undefined)
                 return;
@@ -825,9 +821,6 @@ function DataCollection(completeName)
 
     this.invalidateCollection = function()
     {
-        //Cached target paths under this collection may become stale
-        //(links can be removed, replaced or renamed on the server)
-        invalidateTargetPathCache(this.completeName);
         var validelements = {};
         for (child in this.elements) 
         {
