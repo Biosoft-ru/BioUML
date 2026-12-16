@@ -261,6 +261,43 @@ function DataCollection(completeName)
         }
         return thisClass;
     };
+
+    /*
+     * Asynchronous variant of getClass: never blocks the UI.
+     * Uses the parent's already loaded name list when the element is in it
+     * (no request); otherwise loads the parent's entry for this element
+     * asynchronously. Calls back with undefined when the class could not be
+     * determined (the caller then must not cache a negative answer).
+     */
+    this.getClassAsync = function(callback)
+    {
+        if(thisClass !== undefined)
+        {
+            callback(thisClass);
+            return;
+        }
+        var parent = getDataCollection(getElementPath(this.completeName));
+        if(parent == null)
+        {
+            thisClass = "ru.biosoft.access.core.DataCollection";
+            callback(thisClass);
+            return;
+        }
+        var name = getElementName(this.completeName);
+        //A hit in the parent's loaded name list needs no request
+        if(parent.nameList != undefined && parent.nameMap[name] !== undefined)
+        {
+            var knownInfo = parent.nameList[parent.nameMap[name]];
+            thisClass = knownInfo ? knownInfo["class"] : undefined;
+            callback(thisClass);
+            return;
+        }
+        parent.getElementInfo(name, function(info)
+        {
+            thisClass = info ? info["class"] : undefined;
+            callback(thisClass);
+        });
+    };
     
     this.getChildClass = function(name)
     {
@@ -350,14 +387,42 @@ function DataCollection(completeName)
         }
         if (this.linkTarget === undefined)
         {
-            //Asynchronous path: deliberately skip the (potentially blocking)
-            //getClass() check - for a leaf element this costs one extra request,
-            //but the call never blocks the UI. On a failed request linkTarget
-            //stays undefined, so the next call retries instead of caching a
-            //"not a link" answer.
-            this.getElementInfoAt(0, function()
+            //Asynchronous path: resolve the class without blocking first.
+            //The server rejects a collection listing request for an element
+            //that is not a collection (DataElementInvalidTypeException), so
+            //such elements must not get the request at all. When the class
+            //cannot be determined, nothing is cached and the next call retries.
+            this.getClassAsync(function(cls)
             {
-                callback(_this.linkTarget);
+                if(cls == undefined || cls == null)
+                {
+                    callback(undefined);
+                    return;
+                }
+                var isCollection = function(result)
+                {
+                    if(result == undefined)
+                    {
+                        //The class hierarchy could not be loaded: do not cache
+                        //a negative answer, the next call will retry
+                        callback(undefined);
+                        return;
+                    }
+                    if(!result)
+                    {
+                        _this.linkTarget = null;
+                        callback(null);
+                        return;
+                    }
+                    _this.getElementInfoAt(0, function()
+                    {
+                        callback(_this.linkTarget);
+                    });
+                };
+                if(cls == "ru.biosoft.access.core.DataCollection")
+                    isCollection(true);
+                else
+                    instanceOf(cls, "ru.biosoft.access.core.DataCollection", isCollection);
             });
         }
         else
