@@ -34,11 +34,12 @@ ${BR}if ( $helper.findCondition($conditional) ) {
 #end
 #######################################################################################
 #macro(call $call)
+#set ( $diagramAlias = "")
 #set ( $diagramAlias = $helper.getExternalDiagramAlias($call) )
 #if(  $helper.getAlias($call) && !$helper.getAlias($call).isEmpty())
-  call #if( $diagramAlias )$diagramAlias.#end$helper.getTaskRef($call) as $helper.getAlias($call) {
+  call #if( !$diagramAlias.isEmpty() )$diagramAlias.#end$helper.getTaskRef($call) as $helper.getAlias($call) {
 #else
-  call #if( $diagramAlias )$diagramAlias.#end$helper.getTaskRef($call) {
+  call #if( !$diagramAlias.isEmpty() )$diagramAlias.#end$helper.getTaskRef($call) {
 #end
 #set ( $inputs = $helper.getCallInputs($call) )
 #if ( $inputs.size()> 0 )
