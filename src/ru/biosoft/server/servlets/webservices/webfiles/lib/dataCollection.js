@@ -340,12 +340,13 @@ function DataCollection(completeName)
             }
             return this.linkTarget;
         }
-        if (this.linkTarget === undefined) 
+        if (this.linkTarget === undefined)
         {
             if(!instanceOf(this.getClass(), "ru.biosoft.access.core.DataCollection"))
             {
                 this.linkTarget = null;
                 callback(_this.linkTarget);
+                return;
             }
             this.getElementInfoAt(0, function()
             {
@@ -999,6 +1000,24 @@ function DataCollection(completeName)
             logger.setQuietMode(false);
         }
         return this.valid;
+    }
+
+    /*
+     * Asynchronous variant of isValid: does not block the UI on the first call
+     */
+    this.isValidAsync = function(callback)
+    {
+        if(this.valid != null)
+        {
+            callback(this.valid);
+            return;
+        }
+        logger.setQuietMode(true);
+        this.getElementInfoAt(0, function()
+        {
+            logger.setQuietMode(false);
+            callback(_this.valid);
+        });
     }
     
     

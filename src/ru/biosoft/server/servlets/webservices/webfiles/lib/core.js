@@ -148,15 +148,143 @@ function getTargetCollection(path)
     return dc;
 }
 
+/*
+ * Cache of resolved real paths (original path -> real path).
+ * Symlink targets rarely change within a session and the per-collection
+ * linkTarget cache used by getTargetCollection is never cleared,
+ * so this cache has the same staleness characteristics as the existing behavior.
+ */
+var targetPathCache = {};
+
 /**
  * Returns real path (following symlinks if any)
- * Warning: may block if some collections on the way weren't loaded before
+ * Warning: may block if some collections on the way weren't loaded before.
+ * Results are cached, so repeated lookups of the same path do not block.
  * @param path
  */
 function getTargetPath(path)
 {
+    if (path == undefined || path == null) return null;
+    if (targetPathCache[path] !== undefined) return targetPathCache[path];
     var dc = getTargetCollection(path);
-    return dc == null ? null : dc.completeName;
+    var result = dc == null ? null : dc.completeName;
+    if (result != null) targetPathCache[path] = result;
+    return result;
+}
+
+/**
+ * Returns real path (following symlinks if any) without blocking the UI.
+ * If the path is not known yet, link targets are resolved with callbacks;
+ * the result is cached, so subsequent lookups (sync or async) are instant.
+ * @param path
+ * @param callback function(realPath) called with the resolved path (or null)
+ */
+function getTargetPathAsync(path, callback)
+{
+    if (path == undefined || path == null)
+    {
+        callback(null);
+        return;
+    }
+    if (targetPathCache[path] !== undefined)
+    {
+        callback(targetPathCache[path]);
+        return;
+    }
+    var splitPath = getPathComponents(path);
+    var dc = rootMap[splitPath[0]];
+    if (!dc)
+    {
+        dc = new DataCollection(splitPath[0]);
+        rootMap[splitPath[0]] = dc;
+    }
+    resolveLinkThenSegments(dc, splitPath, 1, function(resolved)
+    {
+        var result = resolved == null ? null : resolved.completeName;
+        if (result != null) targetPathCache[path] = result;
+        callback(result);
+    });
+}
+
+/*
+ * Resolve the link target of the current collection (if any),
+ * then continue walking the remaining path segments
+ */
+function resolveLinkThenSegments(dc, splitPath, index, callback)
+{
+    dc.getLinkTarget(function(linkTarget)
+    {
+        if (linkTarget)
+        {
+            getTargetPathAsync(linkTarget, function(targetPath)
+            {
+                var nextDc = targetPath == null ? getDataCollection(linkTarget) : getDataCollection(targetPath);
+                resolveLinkThenSegments(nextDc, splitPath, index, callback);
+            });
+        }
+        else
+            resolveNextSegment(dc, splitPath, index, callback);
+    });
+}
+
+function resolveNextSegment(dc, splitPath, index, callback)
+{
+    if (index >= splitPath.length)
+    {
+        callback(dc);
+        return;
+    }
+    resolveLinkThenSegments(dc.get(splitPath[index]), splitPath, index + 1, callback);
+}
+
+/**
+ * Returns real collection (following symlinks if any) without blocking the UI
+ * @param path
+ * @param callback function(collection or null)
+ */
+function getTargetCollectionAsync(path, callback)
+{
+    getTargetPathAsync(path, function(targetPath)
+    {
+        callback(targetPath == null ? null : getDataCollection(targetPath));
+    });
+}
+
+/**
+ * Asynchronously resolves target paths and validity of the given paths,
+ * so that action visibility checks (context menu, context toolbar) can use
+ * the resolved values instead of issuing a blocking request per action.
+ * @param paths array of paths (null entries are passed through as-is)
+ * @param callback function(array of {path, targetPath, isValid}) in the same order
+ */
+function resolveActionPaths(paths, callback)
+{
+    var result = [];
+    var resolveNext = function(i)
+    {
+        if (i >= paths.length)
+        {
+            callback(result);
+            return;
+        }
+        var path = paths[i];
+        if (!path)
+        {
+            result.push({path: path, targetPath: null, isValid: false});
+            resolveNext(i + 1);
+            return;
+        }
+        var dc = getDataCollection(path);
+        dc.isValidAsync(function(isValid)
+        {
+            getTargetPathAsync(path, function(targetPath)
+            {
+                result.push({path: path, isValid: isValid, targetPath: targetPath});
+                resolveNext(i + 1);
+            });
+        });
+    };
+    resolveNext(0);
 }
 
 /**
