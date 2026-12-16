@@ -453,11 +453,13 @@ function instanceOf(childClass, parentClass, callback)
             loaded = true;
         }, function(data)
         {
-        }, function()
+        }, callback && function()
         {
             //Tell the caller whether the hierarchy could be loaded: a failed
-            //load must not be interpreted as "not an instance of"
-            if(callback) callback(loaded);
+            //load must not be interpreted as "not an instance of".
+            //Pass undefined when there is no callback: queryBioUMLWithCallback
+            //must then perform the request synchronously, as before
+            callback(loaded);
         });
     }
     var checkInstanceOf = function()

@@ -1097,10 +1097,24 @@ function DataCollection(completeName)
         }
         if(this.validPending != null)
         {
-            this.validPending.push(callback);
-            return;
+            //Self-heal: if the in-flight check never completed (e.g. the session
+            //expired and neither the success nor the failure handler ran), the
+            //pending list would queue callers forever; restart it after a long timeout
+            if(Date.now() - this.validPendingSince > 60000)
+            {
+                var stale = this.validPending;
+                this.validPending = null;
+                for(var s = 0; s < stale.length; s++)
+                    stale[s](false);
+            }
+            else
+            {
+                this.validPending.push(callback);
+                return;
+            }
         }
         this.validPending = [callback];
+        this.validPendingSince = Date.now();
         var finish = function()
         {
             var pending = _this.validPending;
