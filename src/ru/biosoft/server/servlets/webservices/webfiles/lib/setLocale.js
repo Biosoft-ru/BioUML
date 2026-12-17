@@ -1,5 +1,9 @@
 var bioumlLocale = Cookies.getItem( "bioumlLocale" ) ||
                    navigator.language || navigator.userLanguage;
+                   
+//Do not set up locale from navigator is it's not available on this server
+if(!hasBioumlLocale(bioumlLocale))
+    bioumlLocale = 'en';
 
 var resources = resourcesEN;
 
