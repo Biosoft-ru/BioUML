@@ -1571,31 +1571,18 @@ public class NextFlowPreprocessor
         if( compartments.isEmpty() )
             return;
 
-        List<Compartment> cycles = new ArrayList<>();
+        // Number of scatter boundaries crossed by the reference.
+        long crossedCycleCount = compartments.stream().filter( WorkflowUtil::isCycle ).count();
 
-        for( Compartment compartment : compartments )
-        {
-            if( WorkflowUtil.isCycle( compartment ) )
-            {
-                cycles.add( compartment );
-            }
-        }
-
-        if( cycles.isEmpty() )
-            return;
-
+        // All scatter scopes containing the source.
+        List<Compartment> sourceCycles = WorkflowUtil.getParentCycles( source );
 
         ExpressionInfo expressionInfo = new ExpressionInfo();
 
-
         String expression;
-
         String fullName = WorkflowUtil.getQualifiedName( source );
-
         String collectedName = fullName.replace( ".", "_" ) + "_collected";
-
         String collectSource = fullName;
-
 
         /*
          * Conditional call output already has a channel
@@ -1606,61 +1593,38 @@ public class NextFlowPreprocessor
             collectSource = fullName.replace( ".", "_" );
         }
 
-
         /*
-         * One scatter:
-         *
-         * scatter(i) {
-         *     ...
-         * }
-         *
-         * result.toList()
+         * A source inside a single scatter produces a flat array.
+         * For nested scatters, preserve all source scatter dimensions.
+         * Partial collection is handled by ScatterProcessor.
          */
-        if( cycles.size() == 1 )
+        if( sourceCycles.size() == 1 )
         {
             expression = collectSource + ".toList()";
         }
         else
         {
-            /*
-             * Outer scatter is NOT passed to collectScatter.
-             *
-             * Example:
-             *
-             * scatter(i) {
-             *     scatter(j) {
-             *         result
-             *     }
-             * }
-             *
-             * ->
-             *
-             * collectScatter(
-             *     result,
-             *     [
-             *         j_array
-             *     ]
-             * )
-             */
-            List<Compartment> nestedCycles = StreamEx.ofReversed( cycles ).toList();
+            List<Compartment> nestedCycles = StreamEx.ofReversed( sourceCycles ).toList();
 
             StringBuilder sb = new StringBuilder();
+
             sb.append( "collectScatter(\n" );
             sb.append( "    " );
             sb.append( collectSource );
             sb.append( ",\n" );
             sb.append( "    [\n" );
+
             sb.append( StreamEx.of( nestedCycles ).map( cycle -> "        " + WorkflowUtil.getCycleName( cycle ) ).joining( ",\n" ) );
+
             sb.append( "\n" );
             sb.append( "    ]\n" );
-            sb.append( ")");
+            sb.append( ")" );
+
             expression = sb.toString();
         }
 
-
         expressionInfo.setExpression( expression );
         expressionInfo.setName( collectedName );
-
 
         /*
          * Compartments are ordered from source to target (inside out).
@@ -1674,16 +1638,20 @@ public class NextFlowPreprocessor
         Compartment scatterConditional = null;
 
         boolean passedCycle = false;
+
         for( Compartment compartment : compartments )
         {
             if( WorkflowUtil.isCycle( compartment ) )
+            {
                 passedCycle = true;
+            }
             else if( passedCycle && WorkflowUtil.isConditional( compartment ) )
             {
                 if( !WorkflowUtil.isInCycle( compartment ) )
                 {
                     if( nativeConditional == null )
                         nativeConditional = compartment;
+
                     outerNativeConditional = compartment;
                 }
                 else
@@ -1697,39 +1665,44 @@ public class NextFlowPreprocessor
         {
             parent = nativeConditional;
         }
-        else if( scatterConditional != null && cycles.size() > 1 )
+        else if( scatterConditional != null && crossedCycleCount > 1 )
         {
             // Preserve the existing handling of scatter -> if -> scatter.
             parent = scatterConditional;
         }
         else
         {
-            parent = target.getCompartment();
-
-            if( WorkflowUtil.isCall( parent ) )
-            {
-                parent = parent.getCompartment();
-            }
+            parent = compartments.get( compartments.size() - 1 ).getCompartment();
         }
 
         CollectKey key = new CollectKey( source, parent, List.copyOf( compartments ) );
+
         Node collectNode = collectedNodes.get( key );
+
         if( collectNode == null )
         {
             collectNode = DiagramGenerator.createExpressionNode( parent, expressionInfo );
 
             if( outerNativeConditional != null )
             {
-                // processConditionals() has already run, so declare the collected
-                // channel explicitly outside the crossed native conditionals.
+                // processConditionals() has already run, so declare the
+                // collected channel explicitly outside the crossed
+                // native conditionals.
+
                 Compartment initializerParent = outerNativeConditional.getCompartment();
+
                 String nodeName = DefaultSemanticController.generateUniqueName( Diagram.getDiagram( collectNode ), collectNode.getName() );
+
                 Node initializer = collectNode.clone( initializerParent, nodeName );
+
                 ExpressionInfo initializerInfo = expressionInfo.clone();
                 initializerInfo.setExpression( "Channel.empty()" );
+
                 WorkflowUtil.setExpressionInfo( initializer, initializerInfo );
                 WorkflowUtil.setExpression( initializer, "Channel.empty()" );
+
                 initializerParent.put( initializer );
+
                 createLink( initializer, collectNode );
             }
 
@@ -1749,19 +1722,24 @@ public class NextFlowPreprocessor
         source.removeEdge( link );
         target.removeEdge( link );
         link.getCompartment().remove( link.getName() );
+
         Node collected = collectNode;
+
         if( !collected.edges().anyMatch( edge -> edge.getInput().equals( collected ) && edge.getOutput().equals( target ) ) )
+        {
             createLink( collectNode, target );
+        }
+
         /*
          * Replace original source reference in target expression.
          */
         ExpressionInfo targetExpression = WorkflowUtil.getExpressionInfo( target );
+
         if( targetExpression != null )
         {
             String newExpression = VariableRenamer.replaceReference( targetExpression.getExpression(), fullName, collectedName );
 
             targetExpression.setExpression( newExpression );
-
             WorkflowUtil.setExpression( target, newExpression );
         }
     }
