@@ -45,7 +45,7 @@ public class NextFlowPreprocessor
     private static Set<String> fileGenerators = Set.of( "write_lines", "write_tsv", "write_map", "write_object", "write_objects",
             "write_json" );
 
-    private static final String COLLECTED_CHANNEL_ATTR = "nextflowCollectedChannel";
+    private static final String VALUE_CHANNEL_ATTR = "nextflowValueChannel";
 
     private String versionWDL = "1.2";
     private String publishDir = "";
@@ -142,6 +142,15 @@ public class NextFlowPreprocessor
                 variables = getVariables( node.getCompartment() );
             else
                 variables = getVariables( WorkflowUtil.getEnclosingdWorkflow( node ) );
+            
+            for( Node source : WorkflowUtil.getSources( node ) )
+            {
+                String reference = getWorkflowSourceReference( source );
+
+                if( reference != null )
+                    variables.put( reference, WorkflowUtil.getType( source ) );
+            }
+            
             expression = processSep( expression, node );
             expression = processExpression( expression, variables );
             WorkflowUtil.setExpression( node, expression );
@@ -189,6 +198,13 @@ public class NextFlowPreprocessor
 
         for( Node node : workflowExpressions )
             processWorkflowExpression( node, workflowExpressions, kinds );
+
+        // Keep the inferred channel kind available to ScatterProcessor.
+        for( Entry<Node, WorkflowValueKind> entry : kinds.entrySet() )
+        {
+            if( entry.getValue() == WorkflowValueKind.CHANNEL )
+                entry.getKey().getAttributes().add( new DynamicProperty( VALUE_CHANNEL_ATTR, Boolean.class, true ) );
+        }
     }
 
     private static WorkflowValueKind processWorkflowExpression(Node node, Set<Node> workflowExpressions,
@@ -260,23 +276,36 @@ public class NextFlowPreprocessor
         return WorkflowValueKind.CHANNEL;
     }
 
-    private static WorkflowValueKind getWorkflowSourceKind(Node source, Compartment workflow,
-            Set<Node> workflowExpressions, Map<Node, WorkflowValueKind> kinds)
+    /**
+     * A channel representing one WDL value at workflow level.
+     * Partial scatter collections and conditional scopes are handled separately.
+     */
+    public static boolean isWorkflowValueChannel(Node source)
     {
         Compartment parent = source.getCompartment();
 
         if( WorkflowUtil.isOutput( source ) && WorkflowUtil.isCall( parent ) )
-            return workflow.equals( parent.getCompartment() ) ? WorkflowValueKind.CHANNEL : WorkflowValueKind.UNKNOWN;
+            return isWorkflowScope( parent.getCompartment() );
 
-        if( !workflow.equals( parent ) )
+        return isWorkflowScope( parent )
+                && ( Boolean.TRUE.equals( source.getAttributes().getValue( VALUE_CHANNEL_ATTR ) )
+                        || source.getAttributes().getValue( "wrappedSources" ) != null );
+    }
+
+    private static WorkflowValueKind getWorkflowSourceKind(Node source, Compartment workflow,
+            Set<Node> workflowExpressions, Map<Node, WorkflowValueKind> kinds)
+    {
+        Compartment parent = source.getCompartment();
+        Compartment scope = WorkflowUtil.isCall( parent ) ? parent.getCompartment() : parent;
+
+        if( !workflow.equals( scope ) )
             return WorkflowValueKind.UNKNOWN;
+
+        if( isWorkflowValueChannel( source ) )
+            return WorkflowValueKind.CHANNEL;
 
         if( WorkflowUtil.isExternalParameter( source ) )
             return WorkflowValueKind.VALUE;
-
-        if( Boolean.TRUE.equals( source.getAttributes().getValue( COLLECTED_CHANNEL_ATTR ) )
-                || source.getAttributes().getValue( "wrappedSources" ) != null )
-            return WorkflowValueKind.CHANNEL;
 
         if( workflowExpressions.contains( source ) )
             return processWorkflowExpression( source, workflowExpressions, kinds );
@@ -284,7 +313,7 @@ public class NextFlowPreprocessor
         return WorkflowValueKind.UNKNOWN;
     }
 
-    private static String getWorkflowSourceReference(Node source)
+    public static String getWorkflowSourceReference(Node source)
     {
         Compartment parent = source.getCompartment();
         String name = WorkflowUtil.getName( source );
@@ -1109,11 +1138,11 @@ public class NextFlowPreprocessor
         }
         return result.toString( 2 );
     }
-
-    private String escapeSingleBuck(String str)
-    {
-        return str.replaceAll( "\\$(?!\\{)", "\\\\\\$" );
-    }
+//
+//    private String escapeSingleBuck(String str)
+//    {
+//        return str.replaceAll( "\\$(?!\\{)", "\\\\\\$" );
+//    }
 
     private String removeEscape(String str)
     {
@@ -1721,7 +1750,7 @@ public class NextFlowPreprocessor
             return;
 
         // Number of scatter boundaries crossed by the reference.
-        long crossedCycleCount = compartments.stream().filter( WorkflowUtil::isCycle ).count();
+//        long crossedCycleCount = compartments.stream().filter( WorkflowUtil::isCycle ).count();
 
         // All scatter scopes containing the source.
         List<Compartment> sourceCycles = WorkflowUtil.getParentCycles( source );
@@ -1814,7 +1843,7 @@ public class NextFlowPreprocessor
         {
             parent = nativeConditional;
         }
-        else if( scatterConditional != null && crossedCycleCount > 1 )
+        else if( scatterConditional != null )
         {
             // Preserve the existing handling of scatter -> if -> scatter.
             parent = scatterConditional;
@@ -1835,7 +1864,7 @@ public class NextFlowPreprocessor
             // A fully collected scatter result at workflow level is a channel
             // holding a single WDL array, not an ordinary Groovy list.
             if( isWorkflowScope( parent ) )
-                collectNode.getAttributes().add( new DynamicProperty( COLLECTED_CHANNEL_ATTR, Boolean.class, true ) );
+                collectNode.getAttributes().add( new DynamicProperty( VALUE_CHANNEL_ATTR, Boolean.class, true ) );
 
             if( outerNativeConditional != null )
             {

@@ -49,7 +49,7 @@ public class ScatterProcessor extends NextFlowVelocityHelper
         sb.append( array );
         sb.append( ")" );
         
-        addExternalCollectedValues( cycle, contextNodes, sb, "context" );
+        addExternalChannelValues( cycle, contextNodes, sb, "context" );
         printCycleContent( cycle, contextNodes, sb, "context" );
 
         return sb.toString();
@@ -814,7 +814,7 @@ public class ScatterProcessor extends NextFlowVelocityHelper
         return false;
     }
     
-    private void addExternalCollectedValues(Compartment cycle, List<Node> contextNodes, StringBuilder sb, String contextName)
+    private void addExternalChannelValues(Compartment cycle, List<Node> contextNodes, StringBuilder sb, String contextName)
     {
         Set<Node> externalSources = new LinkedHashSet<>();
 
@@ -828,12 +828,7 @@ public class ScatterProcessor extends NextFlowVelocityHelper
                 if( contextNodes.contains( source ) )
                     continue;
 
-                if( !isExpression( source ) )
-                    continue;
-
-                String expression = getExpression( source );
-
-                if( expression != null && expression.trim().endsWith( ".toList()" ) )
+                if( NextFlowPreprocessor.isWorkflowValueChannel( source ) )
                     externalSources.add( source );
             }
         }
@@ -845,8 +840,9 @@ public class ScatterProcessor extends NextFlowVelocityHelper
             sb.append( " = addValue(" );
             sb.append( contextName );
             sb.append( ", " );
-            sb.append( getName( source ) );
+            sb.append( NextFlowPreprocessor.getWorkflowSourceReference( source ) );
             sb.append( ")" );
+
             contextNodes.add( source );
         }
     }
