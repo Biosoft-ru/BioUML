@@ -204,6 +204,9 @@
                         <exclude>**/biouml/plugins/server/_test/ServerTest.java</exclude>
                         <exclude>**/biouml/plugins/server/_test/ClientDataCollectionTest.java</exclude>
 
+                        <!-- requires a live external server (ict.biouml.org) and its current content -->
+                        <exclude>**/ru/biosoft/server/_test/TestServerConnector.java</exclude>
+
                         <exclude>**/biouml/plugins/simulation/_test/TestSolverResult.java</exclude>
                         <exclude>**/biouml/plugins/simulation/_test/CompositeSimulationTest.java</exclude>
                         <exclude>**/biouml/plugins/simulation/_test/ResultSqlTransformerTest.java</exclude>
