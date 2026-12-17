@@ -95,4 +95,12 @@ public class GZipArchiveFile implements ArchiveFile
     {
         return cis.getByteCount();
     }
+
+    @Override
+    public long size()
+    {
+        // cis counts the compressed bytes of whatever stream this was opened on, which may be
+        // a file or another archive's entry; the total of that stream is not known here
+        return -1;
+    }
 }
