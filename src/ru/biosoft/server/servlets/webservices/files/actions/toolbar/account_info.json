@@ -20,7 +20,7 @@
         var bioumlLocale = Cookies.getItem( 'bioumlLocale' ) ||
                    navigator.language || navigator.userLanguage;
         var acount_page = 'account_info.html';
-        if( bioumlLocale == 'ru' )
+        if( bioumlLocale == 'ru' && hasBioumlLocale('ru'))
         {
             acount_page = 'account_info_ru.html';
         }  
