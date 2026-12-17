@@ -921,11 +921,9 @@ public class NextFlowPreprocessor
     private String processExpression(String expression, Map<String, String> variables)
     {
         expression = removeGlobs( expression );
-        expression = normalizeWdlRegexBackslashes( expression );
         expression = processWDLFunctions( expression, false );
-        expression = procesRegexes( expression );
         expression = processVariables( expression, variables, false );
-        return expression;
+        return escapeNextflowStringLiterals( expression );
     }
 
     public String preprocess(String s) throws Exception
@@ -992,6 +990,106 @@ public class NextFlowPreprocessor
             result.add( matcher.group() );
         }
         return result;
+    }
+
+    /**
+     * Escapes only string literals in an expression that is being emitted as
+     * Nextflow code. Keep the original quotation marks and interpolations.
+     */
+    private static String escapeNextflowStringLiterals(String expression)
+    {
+        if( expression == null || expression.isEmpty() )
+            return expression;
+
+        StringBuilder result = new StringBuilder();
+        int index = 0;
+        while( index < expression.length() )
+        {
+            char c = expression.charAt( index );
+            if( c == '"' || c == '\'' )
+                index = appendEscapedStringLiteral( expression, index, result );
+            else
+            {
+                result.append( c );
+                index++;
+            }
+        }
+        return result.toString();
+    }
+
+    private static int appendEscapedStringLiteral(String text, int start, StringBuilder result)
+    {
+        char quote = text.charAt( start );
+        result.append( quote );
+        int index = start + 1;
+
+        while( index < text.length() )
+        {
+            char c = text.charAt( index );
+
+            if( c == '\\' )
+            {
+                int end = index;
+                while( end < text.length() && text.charAt( end ) == '\\' )
+                    end++;
+
+                int count = end - index;
+                if( end < text.length() && count % 2 != 0 )
+                {
+                    char next = text.charAt( end );
+
+                    if( "btnfru\\\"'$".indexOf( next ) >= 0 || next == '\n' || next == '\r' )
+                    {
+                        result.append( "\\".repeat( count ) ).append( next );
+                        index = end + 1;
+                        continue;
+                    }
+
+                    // The old WDL regex normalization treated three backslashes
+                    // before a dot as two. Retain this compatibility rule.
+                    if( next == '.' && count > 1 )
+                        count--;
+                    else
+                        count++;
+
+                    // A loose WDL escape such as \. or \[ must be represented
+                    // as an escaped backslash in a Groovy string.
+                }
+
+                result.append( "\\".repeat( count ) );
+                index = end;
+                continue;
+            }
+
+            if( c == quote )
+            {
+                result.append( c );
+                return index + 1;
+            }
+
+            if( quote == '"' && ( c == '$' || c == '~' )
+                    && index + 1 < text.length() && text.charAt( index + 1 ) == '{' )
+            {
+                int end = findPlaceholderEnd( text, index );
+                if( end < 0 )
+                    throw new IllegalArgumentException( "Unclosed string interpolation: " + text );
+
+                result.append( text, index, index + 2 );
+                result.append( escapeNextflowStringLiterals( text.substring( index + 2, end ) ) );
+                result.append( '}' );
+                index = end + 1;
+                continue;
+            }
+
+            // A dollar sign reached here is literal and has not already
+            // been escaped by an odd number of backslashes.
+            if( c == '$' && quote == '"' )
+                result.append( '\\' );
+
+            result.append( c );
+            index++;
+        }
+        return index;
     }
 
     public static String procesRegexes(String content)
@@ -1237,8 +1335,6 @@ public class NextFlowPreprocessor
             replaced.add( variable );
         }
 
-        if( !inCommand )
-            command = command.replaceAll( "(?<!\\\\)\\$(?!\\{)", "\\\\\\$" ); //escaping $ not before {: $1 => \$1, $HOME => \$HOME
         return command;
     }
 
@@ -1294,7 +1390,7 @@ public class NextFlowPreprocessor
             String expression = command.substring( index + 2, end );
 
             result.append( command, index, index + 2 );
-            result.append( processWDLFunctions( expression, true ) );
+            result.append( escapeNextflowStringLiterals( processWDLFunctions( expression, true ) ) );
             result.append( "}" );
 
             index = end + 1;
