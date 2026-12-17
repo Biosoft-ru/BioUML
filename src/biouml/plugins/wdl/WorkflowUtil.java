@@ -649,10 +649,6 @@ public class WorkflowUtil
                 .orElse( null );
     }
     
-    public static Compartment findCallee(Compartment call)
-    {
-        return findCallee(call, null);
-    }
     /**
      * Returns task corresponding to this call in diagram and other diagrams in BioUML repository (for now only in the same data collection)
      * Or if this call is a call of workflow - return this workflow

@@ -73,6 +73,7 @@ public class NextFlowGenerator extends WorkflowTextGenerator
         NextFlowVelocityHelper helper = new NextFlowVelocityHelper( diagram, isEntryWorkflow );
         helper.setSettings( settings );
         helper.setResultPath( resultPath );
+        helper.setAllDiagrams( allDiagrams );
         if( wdlFile != null && nextflowFile != null )
             helper.setWdlSourcePaths( wdlFile, nextflowFile );
         return helper;

@@ -28,6 +28,7 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
     private NextflowSettings settings;
     private String resultPath = "";
     private String wdlDirectoryFromProject;
+    private Map<String, Diagram> allDiagrams = null;
 
     public NextFlowVelocityHelper(Diagram diagram)
     {
@@ -38,6 +39,11 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
     {
         super( diagram );
         this.isEntryScript = isEntryScript;
+    }
+    
+    public void setAllDiagrams(Map<String, Diagram> diagrams)
+    {
+        this.allDiagrams = diagrams;
     }
     
     public void setSettings(NextflowSettings settings)
@@ -393,9 +399,17 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
                 for( String cycleVariable : cycleVariables )
                     result = result.replace( "[" + cycleVariable + "]", "" );
             }
-
-            if (WorkflowUtil.getDefaultValue( input ) != null)
-                return "getDefault("+result+","+WorkflowUtil.getDefaultValue( input )+")";
+            
+            String defaultValue = WorkflowUtil.getDefaultValue( input );
+            if( defaultValue != null && !type.endsWith( "?" ) )
+            {
+                Compartment callee = WorkflowUtil.findCallee( call, allDiagrams );
+                if( callee instanceof Diagram
+                        || (callee != null && WorkflowUtil.isWorkflow( callee )) )
+                {
+                    return "getDefault(" + result + "," + defaultValue + ")";
+                }
+            }
             return result;
         }
         else
