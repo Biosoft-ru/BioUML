@@ -15,7 +15,7 @@ public class CommandInfo
     
     public CommandInfo()
     {
-        
+
     }
 
     public CommandInfo(String script)

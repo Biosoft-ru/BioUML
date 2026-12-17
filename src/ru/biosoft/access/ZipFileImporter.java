@@ -96,7 +96,7 @@ public class ZipFileImporter implements DataElementImporter
             ArchiveFile archiveFile = ArchiveFactory.getArchiveFile(file);
             if(archiveFile == null) throw new Exception("Specified file is not an archive");
             archiveFile = new ComplexArchiveFile(archiveFile);
-            long size = file.length();
+            long size = ArchiveFactory.getSize( archiveFile, file );
             int i=0;
             ArchiveEntry entry;
             int numImported = 0;
@@ -105,7 +105,7 @@ public class ZipFileImporter implements DataElementImporter
                 if(jobControl != null)
                 {
                     if(size > 0)
-                        jobControl.setPreparedness((int) ( archiveFile.offset()*100./size ));
+                        jobControl.setPreparedness( ArchiveFactory.getPreparedness( archiveFile, size ) );
                     if(jobControl.getStatus() == JobControl.TERMINATED_BY_REQUEST)
                     {
                         archiveFile.close();
@@ -162,7 +162,8 @@ public class ZipFileImporter implements DataElementImporter
                     }
                     FunctionJobControl subJobControl = null;
                     if(jobControl != null)
-                      subJobControl = new SubFunctionJobControl( jobControl, jobControl.getPreparedness(), (int)(archiveFile.offset()*100./size) );
+                      subJobControl = new SubFunctionJobControl( jobControl, jobControl.getPreparedness(),
+                              size > 0 ? ArchiveFactory.getPreparedness( archiveFile, size ) : 0 );
                     importer.doImport(parentCollection, tmpFile, entryNameNoExt, subJobControl, log);
                     numImported++;
                 }

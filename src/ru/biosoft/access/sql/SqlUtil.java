@@ -14,6 +14,8 @@ import java.util.Set;
 import java.util.Spliterator;
 import java.util.Spliterators;
 import java.util.function.Function;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import javax.annotation.Nonnull;
 import one.util.streamex.StreamEx;
@@ -28,6 +30,8 @@ import ru.biosoft.util.TextUtil2;
  */
 public class SqlUtil
 {
+    private static final Logger log = Logger.getLogger( SqlUtil.class.getName() );
+
     public static boolean hasResult(Connection c, String query) throws BiosoftSQLException
     {
         try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery(query))
@@ -496,8 +500,10 @@ public class SqlUtil
     
     /**
      * Returns actual disk file size of the table in bytes.
-     * DATA_LENGTH + INDEX_LENGTH + DATA_FREE covers both InnoDB (.ibd file size) and MyISAM (.MYD + .MYI).
-     * DATA_FREE is 0 for MyISAM, so the sum works for all engines.
+     * For InnoDB tables the actual tablespace size (ALLOCATED_SIZE from INNODB_TABLESPACES) is
+     * tried first; DATA_LENGTH + INDEX_LENGTH + DATA_FREE from INFORMATION_SCHEMA.TABLES are
+     * sampled estimates for InnoDB and serve as fallback (they also cover MyISAM .MYD + .MYI;
+     * DATA_FREE is 0 for MyISAM, so the sum works for all engines).
      */
     public static long getTableSize(Connection connection, String tableName) throws BiosoftSQLException
     {
@@ -517,9 +523,23 @@ public class SqlUtil
         }
     }
     
+    /**
+     * Returns the actual size of the InnoDB tablespace (ALLOCATED_SIZE) on disk, or -1 if the table has no
+     * file-per-table InnoDB tablespace or its size could not be determined.
+     * <p>
+     * The query requires the PROCESS privilege, which regular project users don't have, and the instance hosting the
+     * table is not necessarily the support database instance, so the lookup is tried in order:
+     * <ol>
+     * <li>on the given connection (works when its user has the PROCESS privilege),</li>
+     * <li>on the same host with admin credentials from security.properties,</li>
+     * <li>on the support database connection (only helps when the project database is hosted on the support
+     * instance).</li>
+     * </ol>
+     * A failed attempt (privilege denied, view missing, wrong credentials) falls through to the next one; failures
+     * never propagate - getTableSize degrades to INFORMATION_SCHEMA estimates.
+     */
     private static long getInnoDBTableSize(Connection connection, String tableName)
     {
-        Connection adminConnection = GlobalDatabaseManager.getDatabaseConnection();
         String dbName = null;
         try
         {
@@ -529,28 +549,73 @@ public class SqlUtil
         {
             return -1;
         }
-        String sizeQuery = "SELECT ALLOCATED_SIZE FROM INFORMATION_SCHEMA.INNODB_TABLESPACES WHERE NAME=CONCAT('" + dbName + "','/'," + quoteString( tableName ) + ")";
-        try (Statement st = adminConnection.createStatement(); ResultSet rs = st.executeQuery( sizeQuery ))
+        if( dbName == null )
+            return -1;
+        // 1. the connection the table was accessed through
+        Long size = queryTablespaceSize( connection, dbName, tableName );
+        if( size != null )
+            return size;
+        // 2. admin credentials from security.properties on the project's own host
+        try
         {
-            if( !rs.next() )
-                return -1;
-            return rs.getLong( 1 );
+            String url = connection.getMetaData().getURL();
+            String user = GlobalDatabaseManager.getCurrentDBUser();
+            String password = GlobalDatabaseManager.getCurrentDBPassword();
+            if( url != null && user != null && password != null )
+            {
+                Connection adminConnection = SqlConnectionPool.getPersistentConnection( url, user, password );
+                size = queryTablespaceSize( adminConnection, dbName, tableName );
+                if( size != null )
+                    return size;
+            }
         }
-        catch (SQLException e)
+        catch (RuntimeException | SQLException e)
         {
-            String sizeQueryOld = "SELECT ALLOCATED_SIZE FROM INFORMATION_SCHEMA.INNODB_SYS_TABLESPACES WHERE NAME=CONCAT('" + dbName + "','/'," + quoteString( tableName ) + ")";
-            try (Statement st2 = adminConnection.createStatement(); ResultSet rs2 = st2.executeQuery( sizeQueryOld ))
-            {
-                if( !rs2.next() )
-                    return -1;
-                return rs2.getLong( 1 );
-            }
-            catch (SQLException e2)
-            {
-
-            }
+            // metadata unavailable, wrong admin credentials on this host,
+            // or security.properties not initialized - fall through
         }
+        // 3. support database connection (sees only tablespaces of its own instance)
+        try
+        {
+            size = queryTablespaceSize( GlobalDatabaseManager.getDatabaseConnection(), dbName, tableName );
+            if( size != null )
+                return size;
+        }
+        catch (RuntimeException e)
+        {
+            // support database unavailable - degrade to estimates in getTableSize
+        }
+        log.log(Level.FINE, "Can not determine tablespace size of " + dbName + "/" + tableName
+                + ", falling back to information_schema estimates");
         return -1;
+    }
+
+    /**
+     * Queries ALLOCATED_SIZE of the "dbName/tableName" tablespace on the given connection,
+     * trying the MySQL 8 view (INNODB_TABLESPACES) first and the MySQL 5 view
+     * (INNODB_SYS_TABLESPACES) second.
+     *
+     * @return the size, or -1 if the query ran successfully but no such tablespace row exists;
+     *         null if the query itself failed on this connection (e.g. PROCESS privilege denied),
+     *         so that the caller can try another connection
+     */
+    private static Long queryTablespaceSize(Connection connection, String dbName, String tableName)
+    {
+        for(String view : new String[]{ "INNODB_TABLESPACES", "INNODB_SYS_TABLESPACES" })
+        {
+            String sizeQuery = "SELECT ALLOCATED_SIZE FROM INFORMATION_SCHEMA." + view + " WHERE NAME=CONCAT('" + dbName + "','/'," + quoteString( tableName ) + ")";
+            try (Statement st = connection.createStatement(); ResultSet rs = st.executeQuery( sizeQuery ))
+            {
+                if( !rs.next() )
+                    return -1L;
+                return rs.getLong( 1 );
+            }
+            catch (SQLException e)
+            {
+                // view doesn't exist on this server version or privileges are missing - try the next one
+            }
+        }
+        return null;
     }
 
     public static long getAvgRowLength(Connection connection, String tableName) throws BiosoftSQLException
@@ -711,12 +776,22 @@ public class SqlUtil
      * @param username
      * @param password
      * @throws BiosoftSQLException
+     * IDENTIFIED BY removed from GRANT statement in MySQL 8.0
      */
     public static void createDatabase(Connection adminConnection, String database, String username, String password) throws BiosoftSQLException
     {
-        execute(adminConnection, "CREATE DATABASE "+quoteIdentifier(database));
-        execute(adminConnection, "GRANT ALL ON "+quoteIdentifier(database)+".* TO "+quoteString(username)+"@'%' IDENTIFIED BY "+quoteString(password));
-        execute(adminConnection, "GRANT ALL ON "+quoteIdentifier(database)+".* TO "+quoteString(username)+"@'localhost' IDENTIFIED BY "+quoteString(password));
+        execute(adminConnection, "CREATE DATABASE "+quoteIdentifier(database)+" CHARACTER SET utf8");
+        if(isMysql8OrGreater(adminConnection))
+        {
+            execute( adminConnection, "CREATE USER IF NOT EXISTS " + quoteString( username ) + " IDENTIFIED BY " + quoteString( password ) );
+            execute( adminConnection, "ALTER USER " + quoteString( username ) + " IDENTIFIED BY " + quoteString( password ) );
+            execute( adminConnection, "GRANT ALL ON " + quoteIdentifier( database ) + ".* TO " + quoteString( username ) );
+        }
+        else
+        {
+            execute(adminConnection, "GRANT ALL ON "+quoteIdentifier(database)+".* TO "+quoteString(username)+"@'%' IDENTIFIED BY "+quoteString(password));
+            execute(adminConnection, "GRANT ALL ON "+quoteIdentifier(database)+".* TO "+quoteString(username)+"@'localhost' IDENTIFIED BY "+quoteString(password));
+        }
     }
     
     public static Function<String, String> getStringByName(ResultSet rs) throws BiosoftSQLException
@@ -754,6 +829,18 @@ public class SqlUtil
         String sql = "SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS "
                 + "WHERE table_schema=" + quoteString( database ) + " AND table_name=" + quoteString( table ) + " AND index_name=" + quoteString( indexName );
         return queryInt( c, sql ) > 0;
+    }
+
+    private static boolean isMysql8OrGreater(Connection con)
+    {
+        try
+        {
+            return con.getMetaData().getDatabaseMajorVersion() >= 8;
+        }
+        catch (SQLException e)
+        {
+            throw new BiosoftSQLException( e );
+        }
     }
 
 }

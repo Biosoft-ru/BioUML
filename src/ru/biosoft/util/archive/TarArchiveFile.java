@@ -109,4 +109,12 @@ public class TarArchiveFile implements ArchiveFile
     {
         return cis.getByteCount();
     }
+
+    @Override
+    public long size()
+    {
+        // a tar has no size index, and cis counts the stream it was opened on - which for a
+        // nested tar is the *uncompressed* one, so the total is not known here
+        return -1;
+    }
 }

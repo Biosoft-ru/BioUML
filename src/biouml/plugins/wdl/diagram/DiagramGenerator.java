@@ -636,7 +636,9 @@ public class DiagramGenerator
                 Node portNode = null;
                 if( WorkflowUtil.isOutput( node ) || WorkflowUtil.isExternalOutput( node ) )
                 {
-                    portNode = addPort( node.getName(), WDLConstants.OUTPUT_TYPE, WorkflowUtil.getPosition( node ), c );                 
+                    portNode = addPort( node.getName(), WDLConstants.OUTPUT_TYPE, WorkflowUtil.getPosition( node ), c );    
+                    WorkflowUtil.setExpression( portNode, WorkflowUtil.getExpression( node ) );
+                  WorkflowUtil.setExpressionInfo( portNode, WorkflowUtil.getExpressionInfo( node ).clone());
                     outputs++;
                 }
                 else if( WorkflowUtil.isInput( node ) )
@@ -648,9 +650,7 @@ public class DiagramGenerator
                 }
                 WorkflowUtil.setName( portNode, WorkflowUtil.getName( node ) );
                 WorkflowUtil.setType( portNode, WorkflowUtil.getType( node ) );
-                WorkflowUtil.setPosition( portNode, WorkflowUtil.getPosition( node ) );
-                WorkflowUtil.setExpression( portNode, WorkflowUtil.getExpression( node ) );
-                WorkflowUtil.setExpressionInfo( portNode, WorkflowUtil.getExpressionInfo( node ).clone());
+                WorkflowUtil.setPosition( portNode, WorkflowUtil.getPosition( node ) );         
             }
         }
 

@@ -5,6 +5,8 @@ import java.util.Collections;
 import java.util.List;
 
 import junit.framework.TestCase;
+import ru.biosoft.access.core.Environment;
+import ru.biosoft.access.security.BiosoftClassLoading;
 import ru.biosoft.bsa.Alphabet;
 import ru.biosoft.bsa.BindingElement;
 import ru.biosoft.bsa.LinearSequence;
@@ -20,6 +22,16 @@ import ru.biosoft.bsa.analysis.SiteSearchWorker;
 
 public class TestSiteSearch extends TestCase
 {
+    @Override
+    protected void setUp() throws Exception
+    {
+        // TrackImpl resolves its transformer class through Environment; the
+        // class loader is normally installed by AbstractBioUMLTest/AccessCoreInit,
+        // so install it here to make this test independent of test order.
+        if( Environment.getClassLoading() == null )
+            Environment.setClassLoading( new BiosoftClassLoading() );
+    }
+
     public void testGetWorkers() throws Exception
     {
         byte[] bytes = new byte[5014];
