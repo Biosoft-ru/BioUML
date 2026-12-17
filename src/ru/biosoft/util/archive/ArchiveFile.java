@@ -24,6 +24,16 @@ public interface ArchiveFile
      * @return current offset in the input stream
      */
     public long offset();
+
+    /**
+     * Total size in bytes of the stream this archive reads, i.e. the value {@link #offset()}
+     * is measured against. Always use it together with {@link #offset()} - the two are only
+     * meaningful as a pair, since different archive layers count different streams
+     * (compressed bytes for a zip/gzip layer, uncompressed for a tar layer).
+     *
+     * @return total size in bytes, or -1 if it is not known in advance
+     */
+    public long size();
     
     /**
      * Close file and release all associated resources
