@@ -4,6 +4,7 @@ import java.awt.Point;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -44,6 +45,8 @@ public class NextFlowPreprocessor
     private static Set<String> fileGenerators = Set.of( "write_lines", "write_tsv", "write_map", "write_object", "write_objects",
             "write_json" );
 
+    private static final String COLLECTED_CHANNEL_ATTR = "nextflowCollectedChannel";
+
     private String versionWDL = "1.2";
     private String publishDir = "";
     private Map<String, Diagram> allDiagrams = null;
@@ -76,6 +79,13 @@ public class NextFlowPreprocessor
         processGlob( result );
         processSameTaskCall( result );
         processWorkflowOutputs( result );
+
+        // Keep only original workflow expressions, including expressions
+        // extracted from the workflow output block. Technical expressions
+        // created by later preprocessing steps must not be lifted again.
+        Set<Node> workflowExpressions = result.recursiveStream().select( Node.class )
+                .filter( NextFlowPreprocessor::isOrdinaryWorkflowExpression ).toSet();
+
         processConditionals( result );
         processFileGenerators( result );
         processEmptyOutput( result );
@@ -147,9 +157,148 @@ public class NextFlowPreprocessor
                 WorkflowUtil.setDefaultValue( node, defaultValue );
             }
         }
+        processWorkflowExpressions( workflowExpressions );
         return result;
     }
-    
+
+    private enum WorkflowValueKind
+    {
+        VALUE, CHANNEL, UNKNOWN
+    }
+
+    private static boolean isWorkflowScope(Compartment parent)
+    {
+        return parent instanceof Diagram || WorkflowUtil.isWorkflow( parent );
+    }
+
+    private static boolean isOrdinaryWorkflowExpression(Node node)
+    {
+        return WorkflowUtil.isExpression( node )
+                && isWorkflowScope( node.getCompartment() )
+                && node.getAttributes().getValue( "wrappedSources" ) == null;
+    }
+
+    /**
+     * Lift expressions over the channels containing their WDL values.
+     * The graph determines dependencies; VariableRenamer handles references.
+     * Scatter expressions and synthetic channel operators are handled elsewhere.
+     */
+    private static void processWorkflowExpressions(Set<Node> workflowExpressions)
+    {
+        Map<Node, WorkflowValueKind> kinds = new HashMap<>();
+
+        for( Node node : workflowExpressions )
+            processWorkflowExpression( node, workflowExpressions, kinds );
+    }
+
+    private static WorkflowValueKind processWorkflowExpression(Node node, Set<Node> workflowExpressions,
+            Map<Node, WorkflowValueKind> kinds)
+    {
+        WorkflowValueKind known = kinds.get( node );
+        if( known != null )
+            return known;
+
+        // Also guards against unexpectedly cyclic dependencies.
+        kinds.put( node, WorkflowValueKind.UNKNOWN );
+
+        String expression = WorkflowUtil.getExpression( node );
+        if( expression == null || expression.isBlank() )
+            return WorkflowValueKind.UNKNOWN;
+
+        Map<String, String> replacements = new LinkedHashMap<>();
+        int nextArgument = 1;
+
+        for( Node source : WorkflowUtil.getSources( node ).distinct().toList() )
+        {
+            String reference = getWorkflowSourceReference( source );
+            if( reference == null || reference.isEmpty() || replacements.containsKey( reference ) )
+                continue;
+
+            WorkflowValueKind kind = getWorkflowSourceKind( source, node.getCompartment(), workflowExpressions, kinds );
+            if( kind == WorkflowValueKind.VALUE )
+                continue;
+
+            // Avoid capturing ordinary variables already used in the expression.
+            String parameter = "x" + nextArgument;
+            while( expression.contains( parameter ) )
+                parameter = "x" + ( ++nextArgument );
+
+            // Some graph edges exist only to enforce execution order.
+            // Do not introduce closure arguments for unreferenced dependencies.
+            if( expression.equals( VariableRenamer.replaceReference( expression, reference, parameter ) ) )
+                continue;
+
+            // Conditional / other unsupported scopes have their own semantics.
+            // Leave such expressions to the existing processing rather than
+            // partially lifting an expression over a mixture of channels.
+            if( kind == WorkflowValueKind.UNKNOWN )
+                return WorkflowValueKind.UNKNOWN;
+
+            replacements.put( reference, parameter );
+            nextArgument++;
+        }
+
+        if( replacements.isEmpty() )
+        {
+            kinds.put( node, WorkflowValueKind.VALUE );
+            return WorkflowValueKind.VALUE;
+        }
+
+        // A direct alias already refers to the correct channel.
+        if( replacements.size() != 1 || !expression.trim().equals( replacements.keySet().iterator().next() ) )
+        {
+            String body = VariableRenamer.replaceReferences( expression, replacements );
+            String channel = replacements.size() == 1
+                    ? replacements.keySet().iterator().next()
+                    : "mergeAll([" + String.join( ", ", replacements.keySet() ) + "])";
+
+            String lifted = channel + ".map { " + String.join( ", ", replacements.values() ) + " -> " + body + " }";
+            WorkflowUtil.setExpression( node, lifted );
+        }
+
+        kinds.put( node, WorkflowValueKind.CHANNEL );
+        return WorkflowValueKind.CHANNEL;
+    }
+
+    private static WorkflowValueKind getWorkflowSourceKind(Node source, Compartment workflow,
+            Set<Node> workflowExpressions, Map<Node, WorkflowValueKind> kinds)
+    {
+        Compartment parent = source.getCompartment();
+
+        if( WorkflowUtil.isOutput( source ) && WorkflowUtil.isCall( parent ) )
+            return workflow.equals( parent.getCompartment() ) ? WorkflowValueKind.CHANNEL : WorkflowValueKind.UNKNOWN;
+
+        if( !workflow.equals( parent ) )
+            return WorkflowValueKind.UNKNOWN;
+
+        if( WorkflowUtil.isExternalParameter( source ) )
+            return WorkflowValueKind.VALUE;
+
+        if( Boolean.TRUE.equals( source.getAttributes().getValue( COLLECTED_CHANNEL_ATTR ) )
+                || source.getAttributes().getValue( "wrappedSources" ) != null )
+            return WorkflowValueKind.CHANNEL;
+
+        if( workflowExpressions.contains( source ) )
+            return processWorkflowExpression( source, workflowExpressions, kinds );
+
+        return WorkflowValueKind.UNKNOWN;
+    }
+
+    private static String getWorkflowSourceReference(Node source)
+    {
+        Compartment parent = source.getCompartment();
+        String name = WorkflowUtil.getName( source );
+
+        if( WorkflowUtil.isOutput( source ) && WorkflowUtil.isCall( parent ) )
+        {
+            String resultName = WorkflowUtil.getResultName( parent );
+            String prefix = resultName == null ? WorkflowUtil.getCallName( parent ) + ".out" : resultName;
+            return prefix + "." + name;
+        }
+
+        return name;
+    }
+
     private void processRuntime(Compartment task) throws ParseException
     {
         Map<String, String> runtime = WorkflowUtil.getRuntime( task );
@@ -1682,6 +1831,11 @@ public class NextFlowPreprocessor
         if( collectNode == null )
         {
             collectNode = DiagramGenerator.createExpressionNode( parent, expressionInfo );
+
+            // A fully collected scatter result at workflow level is a channel
+            // holding a single WDL array, not an ordinary Groovy list.
+            if( isWorkflowScope( parent ) )
+                collectNode.getAttributes().add( new DynamicProperty( COLLECTED_CHANNEL_ATTR, Boolean.class, true ) );
 
             if( outerNativeConditional != null )
             {
