@@ -2,8 +2,11 @@ package biouml.plugins.wdl.nextflow;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+
 import biouml.model.Compartment;
 import biouml.model.Diagram;
 import biouml.model.Node;
@@ -45,7 +48,8 @@ public class ScatterProcessor extends NextFlowVelocityHelper
         sb.append( "\n context = createScatter(" );
         sb.append( array );
         sb.append( ")" );
-
+        
+        addExternalCollectedValues( cycle, contextNodes, sb, "context" );
         printCycleContent( cycle, contextNodes, sb, "context" );
 
         return sb.toString();
@@ -74,19 +78,22 @@ public class ScatterProcessor extends NextFlowVelocityHelper
             }
         }
     }
+    
     private void printNestedCycle(Compartment cycle, List<Node> contextNodes, StringBuilder sb, String contextName)
     {
-        Node cycleVariable = WorkflowUtil.getCycleVariableNode( cycle );
+        String nestedContextName = "scatter_" + ( ++scatterContextIndex ) + "_context";
+        List<Node> nestedContextNodes = new ArrayList<>( contextNodes );
         sb.append( "\n " );
-        sb.append( contextName );
+        sb.append( nestedContextName );
         sb.append( " = addScatter(" );
         sb.append( contextName );
         sb.append( ", " );
         sb.append( getCycleName( cycle ) );
         sb.append( ")" );
-        contextNodes.add( cycleVariable );
-        printCycleContent( cycle, contextNodes, sb, contextName );
+        nestedContextNodes.add( WorkflowUtil.getCycleVariableNode( cycle ) );
+        printCycleContent( cycle, nestedContextNodes, sb, nestedContextName );
     }
+    
     private void printConditionalNestedCycle(Compartment cycle, List<Node> contextNodes, StringBuilder sb, String conditionalContextName)
     {
         Node cycleVariable = WorkflowUtil.getCycleVariableNode( cycle );
@@ -117,25 +124,43 @@ public class ScatterProcessor extends NextFlowVelocityHelper
     private void printExpressionInCycle(Node node, List<Node> contextNodes, StringBuilder sb, String contextName)
     {
         String name = getName( node );
-        if( name.endsWith( "_wrapped" ) && contextNodes.contains( node ) )
+
+        if( ( name.endsWith( "_wrapped" ) || name.endsWith( "_collected" ) ) && contextNodes.contains( node ) )
             return;
+
         sb.append( "\n " );
+
         if( name.endsWith( "_collected" ) )
         {
             sb.append( name );
             sb.append( " = " );
-            sb.append( getExpression( node ) );
+            sb.append( getCollectedExpression( node ) );
+
+            sb.append( "\n " );
+            sb.append( contextName );
+            sb.append( " = addValue(" );
+            sb.append( contextName );
+            sb.append( ", " );
+            sb.append( name );
+            sb.append( ")" );
+
+            contextNodes.add( node );
+
             return;
         }
+
         if( name.endsWith( "_wrapped" ) )
         {
             printWrapperInCycle( node, contextNodes, sb, null, contextName );
             return;
         }
+
         String expression = prepareExpression( getCallEmit( node ), contextNodes );
+
         sb.append( name );
         sb.append( " = " );
         sb.append( printContextMap( expression, contextNodes, contextName ) );
+
         sb.append( "\n " );
         sb.append( contextName );
         sb.append( " = addValue(" );
@@ -143,8 +168,21 @@ public class ScatterProcessor extends NextFlowVelocityHelper
         sb.append( ", " );
         sb.append( name );
         sb.append( ")" );
+
         contextNodes.add( node );
     }
+    
+    private String getCollectedExpression(Node node)
+    {
+        String expression = getExpression( node );
+        if( isScatterCollection( node ) )
+        {
+            int depth = WorkflowUtil.getParentCycles( node ).size();
+            expression += ".flatMap { groups -> groups }".repeat( depth );
+        }
+        return expression;
+    }
+    
     private void printConditionalCollectedExpression(Node node, List<Node> parentContextNodes, List<Node> conditionalContextNodes,
             StringBuilder sb, String parentContextName, String conditionalContextName)
     {
@@ -159,9 +197,7 @@ public class ScatterProcessor extends NextFlowVelocityHelper
         sb.append( "\n " );
         sb.append( collectedValueName );
         sb.append( " = " );
-        sb.append( getExpression( node ) );
-        if( isScatterCollection( node ) )
-            sb.append( ".flatMap { it }" );
+        sb.append(getCollectedExpression(node));
         /*
          * Restore missing rows into parent context.
          */
@@ -207,10 +243,7 @@ public class ScatterProcessor extends NextFlowVelocityHelper
         sb.append( printContextMap( getContextArgumentName( node ), parentContextNodes, parentContextName ) );
         sb.append( ".toList()" );
     }
-    private void printWrapperInCycle(Node node, List<Node> contextNodes, StringBuilder sb, String condition)
-    {
-        printWrapperInCycle( node, contextNodes, sb, condition, "context" );
-    }
+
     private void printWrapperInCycle(Node node, List<Node> contextNodes, StringBuilder sb, String condition, String contextName)
     {
         // A simple wrapper may already have been emitted with its call.
@@ -649,8 +682,7 @@ public class ScatterProcessor extends NextFlowVelocityHelper
             }
             else if( WorkflowUtil.isCycle( node ) )
             {
-                List<Node> scatterContextNodes = new ArrayList<>( conditionalContextNodes );
-                printConditionalNestedCycle( (Compartment)node, scatterContextNodes, sb, conditionalContextName );
+                printNestedCycle( (Compartment)node, conditionalContextNodes, sb, conditionalContextName );
             }
             else if( isCall( node ) )
             {
@@ -780,5 +812,42 @@ public class ScatterProcessor extends NextFlowVelocityHelper
             }
         }
         return false;
+    }
+    
+    private void addExternalCollectedValues(Compartment cycle, List<Node> contextNodes, StringBuilder sb, String contextName)
+    {
+        Set<Node> externalSources = new LinkedHashSet<>();
+
+        for( Node node : cycle.recursiveStream().select( Node.class ).toList() )
+        {
+            for( Node source : WorkflowUtil.getSources( node ) )
+            {
+                if( WorkflowUtil.isInside( source, cycle ) )
+                    continue;
+
+                if( contextNodes.contains( source ) )
+                    continue;
+
+                if( !isExpression( source ) )
+                    continue;
+
+                String expression = getExpression( source );
+
+                if( expression != null && expression.trim().endsWith( ".toList()" ) )
+                    externalSources.add( source );
+            }
+        }
+
+        for( Node source : externalSources )
+        {
+            sb.append( "\n " );
+            sb.append( contextName );
+            sb.append( " = addValue(" );
+            sb.append( contextName );
+            sb.append( ", " );
+            sb.append( getName( source ) );
+            sb.append( ")" );
+            contextNodes.add( source );
+        }
     }
 }
