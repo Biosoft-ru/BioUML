@@ -83,4 +83,10 @@ public class ZipArchiveFile implements ArchiveFile
         }
         return (long) (((double)readSize)/totalSize*fileSize);
     }
+
+    @Override
+    public long size()
+    {
+        return fileSize;
+    }
 }

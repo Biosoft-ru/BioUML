@@ -79,19 +79,47 @@ public class ArchiveFactory
         return getArchiveFile(null, entry.getName(), entry.getInputStream());
     }
     
+    /**
+     * @return total size in bytes the progress of {@code archiveFile} is measured against.
+     *         Prefers the archive's own size, falling back to the size of the source file
+     *         for archive types whose total is not known in advance (gzip, tar, .tar.gz).
+     */
+    public static long getSize(ArchiveFile archiveFile, File file)
+    {
+        long size = archiveFile.size();
+        return size > 0 ? size : ( file == null ? -1 : file.length() );
+    }
+
+    /**
+     * Returns the preparedness percent of the archive processing at its current position.
+     * The result is always within [0, 100].
+     *
+     * @param archiveFile archive being processed
+     * @param size        total size in bytes, as returned by {@link #getSize(ArchiveFile, File)};
+     *                    values &lt;= 0 mean "unknown" and yield 0
+     */
+    public static int getPreparedness(ArchiveFile archiveFile, long size)
+    {
+        if(size <= 0) return 0;
+        long offset = archiveFile.offset();
+        if(offset <= 0) return 0;
+        double percent = offset*100./(double)size;
+        return percent >= 100 ? 100 : (int)percent;
+    }
+
     public static void unpack(File archive, File targetDirectory, JobControl jobControl) throws Exception
     {
         ArchiveFile archiveFile = getArchiveFile(archive);
         if(archiveFile == null) throw new IllegalArgumentException("Supplied file is not an archive");
         archiveFile = new ComplexArchiveFile(archiveFile);
-        long size = archive.length();
+        long size = getSize(archiveFile, archive);
         ArchiveEntry entry;
         while((entry = archiveFile.getNextEntry()) != null)
         {
             if(jobControl != null)
             {
                 if(size > 0)
-                    jobControl.setPreparedness((int) ( archiveFile.offset()*100./size ));
+                    jobControl.setPreparedness( getPreparedness( archiveFile, size ) );
                 if(jobControl.getStatus() == JobControl.TERMINATED_BY_REQUEST)
                 {
                     archiveFile.close();
