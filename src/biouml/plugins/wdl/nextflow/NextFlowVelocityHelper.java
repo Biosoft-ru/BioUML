@@ -1,5 +1,6 @@
 package biouml.plugins.wdl.nextflow;
 
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -26,6 +27,8 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
     private boolean isEntryScript = true;
     private NextflowSettings settings;
     private String resultPath = "";
+    private String wdlDirectoryFromProject;
+    private Map<String, Diagram> allDiagrams = null;
 
     public NextFlowVelocityHelper(Diagram diagram)
     {
@@ -38,49 +41,121 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
         this.isEntryScript = isEntryScript;
     }
     
+    public void setAllDiagrams(Map<String, Diagram> diagrams)
+    {
+        this.allDiagrams = diagrams;
+    }
+    
     public void setSettings(NextflowSettings settings)
     {
         this.settings = settings;
     } 
     
+    /**
+     * Sets the source directory relative to the generated entry script.
+     * Both paths refer to files, not directories.
+     */
+    public void setWdlSourcePaths(Path wdlFile, Path nextflowFile)
+    {
+        Path sourceDirectory = wdlFile.toAbsolutePath().normalize().getParent();
+        Path projectDirectory = nextflowFile.toAbsolutePath().normalize().getParent();
+        wdlDirectoryFromProject = projectDirectory.relativize( sourceDirectory ).toString().replace( '\\', '/' );
+    }
+
+    private String resolveExternalFileDefault(String type, String expression)
+    {
+        if( wdlDirectoryFromProject == null || expression == null )
+            return expression;
+
+        if( !Set.of( "File", "File?", "Directory", "Directory?" ).contains( type ) )
+            return expression;
+
+        // Only plain string literals are handled here. Computed paths and
+        // arrays require type-aware evaluation, not textual substitution.
+        String literal = expression.trim();
+        if( literal.length() < 2 )
+            return expression;
+        char quote = literal.charAt( 0 );
+        if( ( quote != '\'' && quote != '"' ) || literal.charAt( literal.length() - 1 ) != quote )
+            return expression;
+
+        String path = literal.substring( 1, literal.length() - 1 );
+        if( path.isEmpty() || path.indexOf( quote ) >= 0 || path.contains( "\\" ) || path.contains( "$" )
+                || path.contains( "~{" ) || path.contains( "\n" ) || path.contains( "\r" ) )
+            return expression;
+
+        // Includes URI schemes, Windows drive paths and UNC paths.
+        if( path.startsWith( "/" ) || path.matches( "[A-Za-z][A-Za-z0-9+.-]*:.*" ) )
+            return expression;
+
+        String relativePath = wdlDirectoryFromProject.isEmpty() ? path : wdlDirectoryFromProject + "/" + path;
+        return "projectDir.toString() + '/" + relativePath.replace( "'", "\\'" ) + "'";
+    }
+
     public String printTaskInput(Node n)
     {
         if( n == null )
             return "??";
-        String result = getType( n ) + " " + getName( n );
 
-        String path = null;
-        if( "path".equals( getType( n ) ) )
+        String type = getType( n );
+        String name = getName( n );
+        String result = type + " " + name;
+        if( !"path".equals( type ) )
+            return result;
+
+        if( WorkflowUtil.getType( n ).contains( "Array" ) )
+            return result + ", stageAs: 'inputs/file??/*'";
+
+        Compartment call = findCallByTask( n.getCompartment() );
+        if( call != null )
         {
-            Compartment call = findCallByTask( n.getCompartment() );
-            if( call != null )
+            Node callInput = call.stream( Node.class ).findAny( i -> name.equals( WorkflowUtil.getName( i ) ) ).orElse( null );
+            Node source = callInput == null ? null : WorkflowUtil.getSource( callInput );
+            if( source != null && WorkflowUtil.isCall( source.getCompartment() ) )
             {
-                Node callInput = call.stream( Node.class ).findAny( i -> getName( n ).equals( WorkflowUtil.getName( i ) ) ).orElse( null );
-                Node source = WorkflowUtil.getSource( callInput );
-                if( source != null )
-                {
-                    String expression = WorkflowUtil.getExpression( source );
-
-                    Compartment sourceParent = source.getCompartment();
-                    if( WorkflowUtil.isCall( sourceParent ) )
-                        path = WorkflowUtil.getCallName( sourceParent );
-                    if( expression != null && expression.contains( "/" ) )
-                        path = path + "/" + expression.substring( 1, expression.lastIndexOf( "/" ) );
-                }
+                String sourceCall = WorkflowUtil.getCallName( source.getCompartment() );
+                if( sourceCall != null && !sourceCall.isBlank() )
+                    return result + ", stageAs: 'inputs/" + sourceCall + "/"
+                    + getSourceDirectory( source ) + name + "_*'";
             }
         }
-        if( getType( n ).equals( "path" ) )
-        {
-            if( WorkflowUtil.getType( n ).contains( "Array" ) ) //WDL type
-                result = result + ", stageAs: 'inputs/file??/*'";
-            else if (path != null)
-                result = result + ", stageAs: 'inputs/"+path+"/"+getName( n )+"_*'";
-            else              
-                result = result + ", stageAs: 'inputs/*'";
-        }
-        return result;
+        return result + ", stageAs: 'inputs/*'";
     }
 
+    private String getSourceDirectory(Node source)
+    {
+        String expression = WorkflowUtil.getExpression( source );
+        if( expression == null )
+            return "";
+
+        expression = expression.trim();
+
+        if( expression.length() < 2 )
+            return "";
+
+        char quote = expression.charAt( 0 );
+
+        if( (quote != '"' && quote != '\'')
+                || expression.charAt( expression.length() - 1 ) != quote )
+            return "";
+
+        String path = expression.substring( 1, expression.length() - 1 );
+        int slash = path.lastIndexOf( '/' );
+
+        if( slash <= 0 )
+            return "";
+
+        String directory = path.substring( 0, slash );
+
+        for( String part : directory.split( "/", -1 ) )
+        {
+            if( !part.matches( "[A-Za-z0-9_.-]+" )
+                    || part.equals( "." ) || part.equals( ".." ) )
+                return "";
+        }
+
+        return directory + "/";
+    }
 
     public Node getCallByOutput(Node node)
     {
@@ -144,28 +219,50 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
         return !type.equals( CommandInfo.TYPE_EXEC );
     }
 
-    public String getExternalInput(Node n)
+    public String getNextflowCallableName(Compartment definition)
     {
-        if( n == null )
+        return ReservedNameProcessor.getCallableName( definition );
+    }
+
+    public String getNextflowCallName(Compartment call)
+    {
+        return WorkflowUtil.getCallName( call );
+    }
+
+    /** Use the same preprocessed diagram as the named workflow declaration. */
+    public String getEntryWorkflowName()
+    {
+        return getNextflowCallableName( diagram );
+    }
+
+    public List<Node> getEntryParameters()
+    {
+        return getExternalParameters( diagram );
+    }
+
+    private String getParameterReference(Node input)
+    {
+        return "params." + ReservedNameProcessor.getOriginalName( input );
+    }
+
+    private String getExternalInputDefault(Node input)
+    {
+        String expression = getExpression( input );
+        String type = WorkflowUtil.getType( input );
+        if( expression != null && !expression.isEmpty() )
+            return resolveExternalFileDefault( type, expression );
+
+        if( type.startsWith( "Array" ) && type.contains( "File" ) )
+            return "[]";
+        return "wdlNull()";
+    }
+
+    public String getExternalInput(Node input)
+    {
+        if( input == null )
             return "??";
 
-        StringBuilder result = new StringBuilder();
-        result.append( "params." + getName( n ) + " = " );
-        String expression = getExpression( n );
-
-        boolean isArray = WorkflowUtil.getType( n ).startsWith( "Array" );
-        boolean isFile = WorkflowUtil.getType( n ).contains( "File" );
-        if( expression != null && !expression.isEmpty() )
-        {
-            result.append( expression );
-        }
-        else if( isArray && isFile)
-        {
-            result.append( "[]" );
-        }
-        else
-            result.append( "wdlNull()" );
-        return result.toString();
+        return getParameterReference( input ) + " = " + getExternalInputDefault( input );
     }
 
     public String getVersion()
@@ -302,9 +399,17 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
                 for( String cycleVariable : cycleVariables )
                     result = result.replace( "[" + cycleVariable + "]", "" );
             }
-
-            if (WorkflowUtil.getDefaultValue( input ) != null)
-                return "getDefault("+result+","+WorkflowUtil.getDefaultValue( input )+")";
+            
+            String defaultValue = WorkflowUtil.getDefaultValue( input );
+            if( defaultValue != null && !type.endsWith( "?" ) )
+            {
+                Compartment callee = WorkflowUtil.findCallee( call, allDiagrams );
+                if( callee instanceof Diagram
+                        || (callee != null && WorkflowUtil.isWorkflow( callee )) )
+                {
+                    return "getDefault(" + result + "," + defaultValue + ")";
+                }
+            }
             return result;
         }
         else
@@ -480,14 +585,24 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
 
     public boolean isFunctionCalled(String funName)
     {
-        for( String value : diagram.recursiveStream().select( Node.class ).map( n -> WorkflowUtil.getExpression( n ) ) )
+        for( Node node : diagram.recursiveStream().select( Node.class ) )
         {
-            if( value != null && value.toString().contains( funName ) )
+            String expression = WorkflowUtil.getExpression( node );
+            if( expression != null && expression.contains( funName ) )
+                return true;
+
+            String defaultValue = WorkflowUtil.getDefaultValue( node );
+            if( defaultValue != null && defaultValue.contains( funName ) )
                 return true;
         }
 
         for( Compartment compartment : diagram.recursiveStream().select( Compartment.class ).filter( c -> WorkflowUtil.isTask( c ) ) )
         {
+            if( containsFunction( WorkflowUtil.getRuntime( compartment ), funName )
+                    || containsFunction( WorkflowUtil.getRequirements( compartment ), funName )
+                    || containsFunction( WorkflowUtil.getHints( compartment ), funName ) )
+                return true;
+
             Object before = WorkflowUtil.getBeforeCommand( compartment );
             if( before instanceof ExpressionInfo[] )
             {
@@ -497,9 +612,14 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
                         return true;
                 }
             }
-
         }
         return false;
+    }
+
+    private static boolean containsFunction(Map<String, String> properties, String funName)
+    {
+        return properties != null && properties.values().stream()
+                .anyMatch( value -> value != null && value.contains( funName ) );
     }
 
     public boolean isFunctionCalledInCommand(String funName)
@@ -636,20 +756,27 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
      */
     public String getEntryInput(Node input)
     {
-        if(  WorkflowUtil.getType( input ).equals( "File?" ) )
-            return "fileOrNull( params." + getName( input ) + ")";
-        else if (WorkflowUtil.getType( input ).equals( "File" ) )
-            return  "file( params." + getName( input ) + ")";
+        String parameter = getParameterReference( input );
+        if( WorkflowUtil.getType( input ).equals( "File?" ) )
+            return "fileOrNull( " + parameter + ")";
+        else if( WorkflowUtil.getType( input ).equals( "File" ) )
+            return "file( " + parameter + ")";
         if( WorkflowUtil.getType( input ).equals( "Array[File]" ) )
-            return "params." + getName( input ) + ".collect { file(it) }";
+            return parameter + ".collect { file(it) }";
         if( WorkflowUtil.getType( input ).endsWith( "?" ) )
-            return "orNull( params." + getName( input ) + ")";
-        return "noNull(params." + getName( input )+")";
+            return "orNull( " + parameter + ")";
+        return "noNull(" + parameter + ")";
+    }
+
+    public String generateWorkflowPublish()
+    {
+        return generateWorkflowPublish( diagram );
     }
 
     public String generateWorkflowPublish(Diagram diagram)
     {
-        String workflowName = getWorkflowName( diagram );
+        String workflowName = getNextflowCallableName( diagram );
+        String originalWorkflowName = WorkflowUtil.getWorkflowName( diagram );
 
         boolean isWindows = System.getProperty( "os.name" ).startsWith( "Windows" );
         String outputDirArg = "\"" + getResultPath() + "\"";
@@ -665,7 +792,7 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
             String outputName = getName( output );
             String channel = workflowName + ".out." + outputName;
             String channelType = "\"" +WorkflowUtil.getType( output )+ "\"";
-            String channelName = "\"" + workflowName + "." + outputName + "\"";
+            String channelName = "\"" + originalWorkflowName + "." + ReservedNameProcessor.getOriginalName( output ) + "\"";
            
             if( diagram.getAttributes().getProperty( "autoOutputs" ) != null )
             {
@@ -679,7 +806,8 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
                 if( source != null )
                     call = source.getCompartment();
                 if( WorkflowUtil.isCall( call ) )
-                    channelName = "\"" + workflowName + "." + WorkflowUtil.getCallName( call ) + "." + getName( source ) + "\"";
+                    channelName = "\"" + originalWorkflowName + "." + ReservedNameProcessor.getOriginalCallName( call )
+                            + "." + ReservedNameProcessor.getOriginalName( source ) + "\"";
             }
             sb.append( idt + idt + "[\n" );
             sb.append( idt + idt + idt + "channel: " + channel + ",\n" );
@@ -745,9 +873,4 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
 
         return WorkflowUtil.getSources( node ).anyMatch( source -> dependsOnChannel( source, visited ) );
     }
-    
-//    private static boolean isEmpty(Diagram diagram)
-//    {
-//        WorkflowUtil.hasOnlyTasks( diagram )
-//    }
 }

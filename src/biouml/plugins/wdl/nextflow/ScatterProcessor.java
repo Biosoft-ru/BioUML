@@ -309,8 +309,11 @@ public class ScatterProcessor extends NextFlowVelocityHelper
             else
             {
                 String inputName = createInputName( input );
-                if( WorkflowUtil.getExpression( input ) != null ) //TODO: check
-                    inputDeclarations.add( inputName + " = " + printInputInCycle( input, contextNodes, contextName ) );
+                String expression = WorkflowUtil.getExpression( input );
+                String value = expression == null || expression.isBlank()
+                        ? printContextMap( getCallInputName( input ), contextNodes, contextName )
+                        : printInputInCycle( input, contextNodes, contextName );
+                inputDeclarations.add( inputName + " = " + value );
                 inputNames.add( inputName );
             }
         }
@@ -703,18 +706,30 @@ public class ScatterProcessor extends NextFlowVelocityHelper
     }
     private String prepareExpression(String expression, List<Node> contextNodes)
     {
+        Map<String, String> replacements = new LinkedHashMap<>();
         for( Node contextNode : contextNodes )
         {
             String oldName = getName( contextNode );
             String newName = getContextArgumentName( contextNode );
-            if( isCall( contextNode.getCompartment() ) )
+            Compartment parent = contextNode.getCompartment();
+            if( isCall( parent ) )
             {
-                String callName = getCallName( contextNode.getCompartment() );
-                expression = expression.replace( callName + ".out." + oldName, oldName );
+                String callName = getCallName( parent );
+                replacements.put( callName + ".out." + oldName, newName );
+                replacements.put( callName + "." + oldName, newName );
+                String resultName = WorkflowUtil.getResultName( parent );
+                if( resultName != null )
+                {
+                    replacements.put( resultName + "." + oldName, newName );
+                    replacements.put( resultName + ".out." + oldName, newName );
+                }
             }
-            expression = renameVariable( expression, oldName, newName );
+            else
+            {
+                replacements.put( oldName, newName );
+            }
         }
-        return expression;
+        return VariableRenamer.replaceReferences( expression, replacements );
     }
     private String getContextArgumentName(Node node)
     {
@@ -732,15 +747,7 @@ public class ScatterProcessor extends NextFlowVelocityHelper
     }
     private String renameVariable(String expression, String oldName, String newName)
     {
-        try
-        {
-            return new VariableRenamer().rename( expression, oldName, newName );
-        }
-        catch( Exception ex )
-        {
-            return expression.replace( oldName, newName );
-            //            throw new IllegalStateException("Cannot rename variable '" + oldName + "' in expression: " + expression, ex);
-        }
+        return VariableRenamer.replaceReference( expression, oldName, newName );
     }
     private static List<Node> getCycledSources(Node expression)
     {

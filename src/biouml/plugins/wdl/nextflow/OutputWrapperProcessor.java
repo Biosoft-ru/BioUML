@@ -32,6 +32,7 @@ import biouml.plugins.wdl.parser2.SimpleNode;
 import biouml.plugins.wdl.parser2.Token;
 import biouml.plugins.wdl.parser2.ExpressionParserTreeConstants;
 import biouml.plugins.wdl.parser2.ParseException;
+import biouml.plugins.wdl.parser2.VariableRenamer;
 import biouml.standard.type.Stub;
 
 /**
@@ -237,9 +238,15 @@ public class OutputWrapperProcessor
 
             if( oldExpression != null )
             {
-                String updated = oldExpression.replace( oldName, wrappedName );
+                Map<String, String> replacements = new LinkedHashMap<>();
+                replacements.put( oldName, wrappedName );
+                replacements.put( WorkflowUtil.getCallName( call ) + ".out." + name, wrappedName );
                 if( alias != null )
-                    updated = updated.replace( alias + "." + name, wrappedName );
+                {
+                    replacements.put( alias + "." + name, wrappedName );
+                    replacements.put( alias + ".out." + name, wrappedName );
+                }
+                String updated = VariableRenamer.replaceReferences( oldExpression, replacements );
 
                 WorkflowUtil.setExpression( target, updated );
             }

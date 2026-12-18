@@ -30,6 +30,7 @@ import biouml.plugins.wdl.diagram.WDLConstants;
 import biouml.plugins.wdl.model.ExpressionInfo;
 import biouml.plugins.wdl.model.MetaInfo;
 import biouml.plugins.wdl.nextflow.NextFlowGenerator;
+import biouml.plugins.wdl.nextflow.ReservedNameProcessor;
 import one.util.streamex.StreamEx;
 import ru.biosoft.access.DataCollectionUtils;
 import ru.biosoft.access.core.DataCollection;
@@ -443,6 +444,9 @@ public class WorkflowUtil
 
     public static String getCallName(Compartment n)
     {
+        String nfName = n.getAttributes().getValueAsString( ReservedNameProcessor.CALL_NAME );
+        if( nfName != null )
+            return nfName;
         String alias = getAlias(n);
         if (alias != null && !alias.isEmpty())
             return alias;
@@ -488,6 +492,9 @@ public class WorkflowUtil
             String diagramAlias = getExternalDiagramAlias( call );
             String diagramName = getDiagramRef( call );
             String taskName = getTaskRef( call );
+            String nfImportName = call.getAttributes().getValueAsString( ReservedNameProcessor.IMPORT_NAME );
+            if( nfImportName != null )
+                taskName = nfImportName;
             String alias = getAlias(call);
             if( diagramName != null )
             {
@@ -642,10 +649,6 @@ public class WorkflowUtil
                 .orElse( null );
     }
     
-    public static Compartment findCallee(Compartment call)
-    {
-        return findCallee(call, null);
-    }
     /**
      * Returns task corresponding to this call in diagram and other diagrams in BioUML repository (for now only in the same data collection)
      * Or if this call is a call of workflow - return this workflow

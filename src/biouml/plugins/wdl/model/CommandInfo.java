@@ -20,7 +20,7 @@ public class CommandInfo
 
     public CommandInfo(String script)
     {
-        this.script = script;
+        this( script, WDLConstants.ARROW_COMMAND_TYPE );
     }
 
     public CommandInfo(String script, String wdlType)
