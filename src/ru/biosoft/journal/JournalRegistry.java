@@ -25,6 +25,38 @@ public class JournalRegistry
             "ru.biosoft.workbench.journalList", JournalList.class);
     private static String currentJournalName = null;
     private static boolean useJournal = true;
+    private static final ThreadLocal<JournalScope> activeScope = new ThreadLocal<>();
+
+    /**
+     * Bind a task's launch journal for the current thread only. A null journal is
+     * deliberate: a headless run must not pick up a later session selection.
+     * Always use try-with-resources, including for nested workflow calls.
+     */
+    public static JournalScope withJournal(Journal journal)
+    {
+        return new JournalScope(journal);
+    }
+
+    public static final class JournalScope implements AutoCloseable
+    {
+        private final JournalScope previous = activeScope.get();
+        private final Journal journal;
+
+        private JournalScope(Journal journal)
+        {
+            this.journal = journal;
+            activeScope.set(this);
+        }
+
+        @Override
+        public void close()
+        {
+            if( previous == null )
+                activeScope.remove();
+            else
+                activeScope.set(previous);
+        }
+    }
 
     /**
      * Special journal with empty functionality
@@ -77,6 +109,9 @@ public class JournalRegistry
      */
     public static @CheckForNull Journal getCurrentJournal()
     {
+        JournalScope scope = activeScope.get();
+        if( scope != null )
+            return scope.journal;
         SessionCache sessionCache = SessionCacheManager.getSessionCache();
         if(sessionCache != null)
         {

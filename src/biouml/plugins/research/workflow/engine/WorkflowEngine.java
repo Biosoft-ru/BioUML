@@ -58,6 +58,7 @@ import ru.biosoft.jobcontrol.FunctionJobControl;
 import ru.biosoft.jobcontrol.JobControl;
 import ru.biosoft.jobcontrol.JobControlEvent;
 import ru.biosoft.jobcontrol.JobControlListener;
+import ru.biosoft.journal.Journal;
 import ru.biosoft.journal.JournalRegistry;
 import ru.biosoft.journal.ProjectUtils;
 import ru.biosoft.tasks.TaskInfo;
@@ -83,6 +84,7 @@ public class WorkflowEngine implements JobControlListener
     protected Diagram workflow;
     protected ExecutionMap executionMap;
     protected boolean terminated;
+    private Journal launchJournal;
     protected Set<ru.biosoft.access.core.DataElementPath> autoOpenPaths = new HashSet<>();
     protected Set<ru.biosoft.access.core.DataElementPath> temporaryPaths = new HashSet<>();
     protected Set<ru.biosoft.access.core.DataElementPath> outputs = new HashSet<>();
@@ -135,7 +137,9 @@ public class WorkflowEngine implements JobControlListener
 
     public void initWorkflow() throws Exception
     {
-        try
+        // Later steps and cancellation may run on different threads after a project switch.
+        launchJournal = JournalRegistry.getCurrentJournal();
+        try( var scope = JournalRegistry.withJournal(launchJournal) )
         {
             checkModel();
             autoOpenPaths.clear();
@@ -576,7 +580,12 @@ public class WorkflowEngine implements JobControlListener
     protected void scheduleElementExecution(final WorkflowElement element, final JobControlListener listener)
     {
         element.setStarted(true);
-        TaskPool.getInstance().submit(new WorkflowElementTask(workflow.getName(), element, listener));
+        submitElementTask(new WorkflowElementTask(workflow.getName(), element, listener, launchJournal));
+    }
+
+    protected void submitElementTask(WorkflowElementTask task)
+    {
+        TaskPool.getInstance().submit(task);
     }
 
     /**
@@ -656,7 +665,10 @@ public class WorkflowEngine implements JobControlListener
      */
     protected void clearStatusProperty()
     {
-        clearStatusProperty(workflow, true);
+        try( var scope = JournalRegistry.withJournal(launchJournal) )
+        {
+            clearStatusProperty(workflow, true);
+        }
     }
 
     //JobControl listener implementation
