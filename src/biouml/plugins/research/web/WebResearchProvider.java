@@ -434,7 +434,11 @@ public class WebResearchProvider extends WebJSONProviderSupport
             String savePathStr = arguments.get("researchPath");
             DataElementPath savePath = DataElementPath.create(savePathStr == null ? "" : savePathStr);
             boolean useJsonOrder = WebBeanProvider.isUseJsonOrder( arguments );
-            startWorkflow(dePath, jobID, json, savePath, useJsonOrder);
+            // Parameter evaluation, task registration and engine initialization must agree.
+            try( var scope = JournalRegistry.withJournal(JournalRegistry.getCurrentJournal()) )
+            {
+                startWorkflow(dePath, jobID, json, savePath, useJsonOrder);
+            }
             response.sendString("");
         }
         else if( action.equals("var_tree") )
