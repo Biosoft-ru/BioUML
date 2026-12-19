@@ -60,6 +60,7 @@ import ru.biosoft.jobcontrol.FunctionJobControl;
 import ru.biosoft.jobcontrol.JobControl;
 import ru.biosoft.jobcontrol.JobControlEvent;
 import ru.biosoft.jobcontrol.JobControlListener;
+import ru.biosoft.journal.Journal;
 import ru.biosoft.journal.JournalRegistry;
 import ru.biosoft.journal.ProjectUtils;
 import ru.biosoft.tasks.TaskInfo;
@@ -86,6 +87,7 @@ public class WorkflowEngine implements JobControlListener
     protected ExecutionMap executionMap;
     protected volatile boolean terminated;
     private WorkflowQuota workflowQuota;
+    private Journal launchJournal;
     private Thread quotaWaiter;
 
     public void setWorkflowQuota(WorkflowQuota quota)
@@ -147,7 +149,9 @@ public class WorkflowEngine implements JobControlListener
 
     public void initWorkflow() throws Exception
     {
-        try
+        // Later steps and cancellation may run on different threads after a project switch.
+        launchJournal = JournalRegistry.getCurrentJournal();
+        try( var scope = JournalRegistry.withJournal(launchJournal) )
         {
             checkModel();
             autoOpenPaths.clear();
@@ -648,7 +652,7 @@ public class WorkflowEngine implements JobControlListener
             element.setStarted(true);
             generation = executionGeneration;
         }
-        submitElementTask(new WorkflowElementTask(workflow.getName(), element, listener,
+        submitElementTask(new WorkflowElementTask(workflow.getName(), element, listener, launchJournal,
                 () -> admitStep(element, generation), () -> allowStepStart(generation)));
         return true;
     }
@@ -803,7 +807,10 @@ public class WorkflowEngine implements JobControlListener
      */
     protected void clearStatusProperty()
     {
-        clearStatusProperty(workflow, true);
+        try( var scope = JournalRegistry.withJournal(launchJournal) )
+        {
+            clearStatusProperty(workflow, true);
+        }
     }
 
     //JobControl listener implementation
