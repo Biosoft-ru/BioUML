@@ -7,6 +7,8 @@ import ru.biosoft.jobcontrol.JobControlListenerAdapter;
 
 import ru.biosoft.access.security.SecurityManager;
 import ru.biosoft.access.task.AbstractTask;
+import ru.biosoft.journal.Journal;
+import ru.biosoft.journal.JournalRegistry;
 
 /**
  * @author lan
@@ -14,13 +16,20 @@ import ru.biosoft.access.task.AbstractTask;
  */
 public class WorkflowElementTask extends AbstractTask
 {
-    private WorkflowElement element;
-    private JobControlListener listener;
+    private final WorkflowElement element;
+    private final Journal launchJournal;
+    private final JobControlListener listener;
 
     public WorkflowElementTask(String name, WorkflowElement element, JobControlListener listener)
     {
+        this(name, element, listener, JournalRegistry.getCurrentJournal());
+    }
+
+    WorkflowElementTask(String name, WorkflowElement element, JobControlListener listener, Journal launchJournal)
+    {
         super("Workflow: "+name+" (user: "+SecurityManager.getSessionUser()+")");
         this.element = element;
+        this.launchJournal = launchJournal;
         this.listener = listener;
         if(element.getJobControl() != null)
         {
@@ -37,16 +46,23 @@ public class WorkflowElementTask extends AbstractTask
             });
         }
     }
-    
+
     @Override
     protected void doRun()
     {
-        element.startElementExecution(listener);
+        try( var scope = JournalRegistry.withJournal(launchJournal) )
+        {
+            element.startElementExecution(listener);
+        }
     }
 
     @Override
     public double estimateWeight()
     {
-        return element.getWeight();
+        // Cycle weights evaluate variables and build child execution maps before submission.
+        try( var scope = JournalRegistry.withJournal(launchJournal) )
+        {
+            return element.getWeight();
+        }
     }
 }
