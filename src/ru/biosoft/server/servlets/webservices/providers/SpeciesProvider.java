@@ -2,6 +2,7 @@ package ru.biosoft.server.servlets.webservices.providers;
 
 import java.io.IOException;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -11,6 +12,7 @@ import ru.biosoft.access.DataCollectionUtils;
 import ru.biosoft.access.core.DataCollection;
 import ru.biosoft.access.core.DataElement;
 import ru.biosoft.access.core.DataElementPath;
+import ru.biosoft.access.core.FolderCollection;
 import ru.biosoft.access.generic.GenericDataCollection;
 import ru.biosoft.access.security.SecurityManager;
 import ru.biosoft.server.servlets.webservices.BiosoftWebRequest;
@@ -19,6 +21,7 @@ import ru.biosoft.server.servlets.webservices.WebException;
 
 public class SpeciesProvider extends WebJSONProviderSupport
 {
+    private static final Logger slog = Logger.getLogger( SpeciesProvider.class.getName() );
 
     @Override
     public void process(BiosoftWebRequest arguments, JSONResponse response) throws Exception
@@ -73,6 +76,30 @@ public class SpeciesProvider extends WebJSONProviderSupport
             catch (Exception e)
             {
             }
+        }
+    }
+
+    public static void setSpeciesRecursive(DataElement de, String speciesStr)
+    {
+        if( de == null || speciesStr == null )
+            return;
+        setSpecies( de, speciesStr );
+        if( !( de instanceof DataCollection ) )
+            return;
+        if( Species.getSpecies( speciesStr ) == null )
+            return;
+        try
+        {
+            DataCollection<?> primaryElement = (DataCollection<?>) SecurityManager.runPrivileged( () -> {
+                return DataCollectionUtils.fetchPrimaryCollectionPrivileged( (DataCollection<?>)de );
+            } );
+            if( primaryElement instanceof FolderCollection )
+                for ( DataElement childElement : primaryElement )
+                    setSpeciesRecursive( childElement, speciesStr );
+        }
+        catch( Exception e )
+        {
+            slog.log( Level.WARNING, "Can not set species for children of " + de.getName(), e );
         }
     }
 

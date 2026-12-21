@@ -47,6 +47,7 @@ import ru.biosoft.server.servlets.webservices.BiosoftWebRequest;
 import ru.biosoft.server.servlets.webservices.JSONResponse;
 import ru.biosoft.server.servlets.webservices.WebException;
 import ru.biosoft.server.servlets.webservices.WebServicesServlet;
+import ru.biosoft.server.servlets.webservices.providers.SpeciesProvider;
 import ru.biosoft.server.servlets.webservices.providers.WebBeanProvider;
 import ru.biosoft.server.servlets.webservices.providers.WebJSONProviderSupport;
 import ru.biosoft.table.TableCSVImporter.NullImportProperties;
@@ -579,7 +580,7 @@ public class ImportProvider extends WebJSONProviderSupport
         ImportRecord rec = getImportRecord( args );
 
         try {
-            startImport( rec, log );
+            startImport( rec, args.get( "species" ), log );
         } catch(Exception e)
         {
             resp.error( e.getMessage() );
@@ -590,7 +591,7 @@ public class ImportProvider extends WebJSONProviderSupport
         resp.sendString( "ok" );
     }
 
-    private static void startImport(ImportRecord rec, Logger log) throws Exception
+    private static void startImport(ImportRecord rec, String species, Logger log) throws Exception
     {
         final int id = rec.getId();
         if(rec.getStatus().ordinal() < ImportStatus.FORMAT_DETECTED.ordinal())
@@ -637,7 +638,7 @@ public class ImportProvider extends WebJSONProviderSupport
                 }
                 //TODO: add file removal here
                 OmicsType omicsType = rec.getOmicsType();
-                if( omicsType != null )
+                if( result != null && omicsType != null )
                 {
                     DataCollection<?> primaryParent = (DataCollection<?>)SecurityManager.runPrivileged( () -> {
                         return DataCollectionUtils.fetchPrimaryCollectionPrivileged( targetDC );
@@ -646,6 +647,10 @@ public class ImportProvider extends WebJSONProviderSupport
                     {
                         OmicsTypeHelper.setChildOmicsType( (GenericDataCollection)primaryParent, result, omicsType );
                     }
+                }
+                if( result != null && species != null && !species.isEmpty() )
+                {
+                    SpeciesProvider.setSpeciesRecursive( result, species );
                 }
             }
             catch( Exception e )
