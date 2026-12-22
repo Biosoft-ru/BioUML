@@ -65,7 +65,7 @@ def ceil_wdl(val)
     return Math.ceil(val as Double).intValue()
 }
 
-def get(arr, index) 
+def getElement(arr, index) 
 {
     if (arr instanceof java.util.List || arr instanceof java.util.Map) 
         return arr[index]
@@ -1890,4 +1890,38 @@ def conditionalInput(condition, value)
         return condition.combine(value.map { v -> [value: v] }).map { c, box -> box.value }
 
     return condition.map { value }
+}
+
+def coerceStringMap(Map value)
+{
+    def items = value.values()
+
+    boolean promoteToFloat = items.every {
+        it instanceof Number
+    } && items.any {
+        it instanceof Float ||
+        it instanceof Double ||
+        it instanceof BigDecimal
+    }
+
+    return value.collectEntries { key, item ->
+        boolean isFloat = item instanceof Float ||
+                          item instanceof Double ||
+                          item instanceof BigDecimal
+
+        def stringValue = promoteToFloat || isFloat
+            ? Double.toString(item.doubleValue())
+            : noNull(item).toString()
+
+        [(noNull(key).toString()): stringValue]
+    }
+
+}
+
+def memory_wdl(value)
+{
+    if (!(value instanceof CharSequence))
+        return value
+
+    return value.toString().replaceFirst(  /(?i)([KMGTPE])iB\s*$/, '$1B')
 }
