@@ -357,6 +357,7 @@ public class DiagramGenerator
     {
         String name = WDLSemanticController.uniqName( parent, "condition" );
         Node node = createNode( parent, name, WDLConstants.CONDITION_TYPE );
+        node.setNotificationEnabled( false );
         WorkflowUtil.setExpression( node, expression );
         ExpressionInfo info = new ExpressionInfo();
         info.setExpression( expression );
@@ -364,6 +365,7 @@ public class DiagramGenerator
         node.setTitle( name );
         node.setShapeSize( new Dimension( 80, 60 ) );
         parent.put( node );
+        node.setNotificationEnabled( true );
         return node;
     }
 
