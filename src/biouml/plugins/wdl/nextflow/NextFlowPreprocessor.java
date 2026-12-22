@@ -46,6 +46,7 @@ public class NextFlowPreprocessor
             "write_json" );
 
     private static final String VALUE_CHANNEL_ATTR = "nextflowValueChannel";
+    public static final String AUTO_OUTPUT_NAME_ATTR = "wdlAutoOutputName";
 
     private String versionWDL = "1.2";
     private String publishDir = "";
@@ -75,6 +76,7 @@ public class NextFlowPreprocessor
 
         new ReservedNameProcessor( allDiagrams ).process( result );
         processArrays(result);
+        processEmptyOutput( result );
         wrapProcesses( result );
         processGlob( result );
         processSameTaskCall( result );
@@ -88,7 +90,7 @@ public class NextFlowPreprocessor
 
         processConditionals( result );
         processFileGenerators( result );
-        processEmptyOutput( result );
+
         processCollect( result );
         processOut(result);
         
@@ -99,20 +101,21 @@ public class NextFlowPreprocessor
             else
                 WorkflowUtil.setRuntimeProperty( task, "publishDir", "\"" + publishDir + "/" + task.getName() + "\"" );
 
-            for( Node input : WorkflowUtil.getInputs( task ) )
-            {
-                String expression = WorkflowUtil.getExpression( input );
-                if( expression != null && !expression.isEmpty() )
-                {
-                    String name = WorkflowUtil.getName( input );
-                    if (name.contains( "," ))
-                    {
-                        System.out.println( "" );
-                    }
-                    WorkflowUtil.addBeforeCommand( task,
-                            new ExpressionInfo( WorkflowUtil.getType( input ), name, "getDefault(" + name + ", " + expression + ")" ) );
-                }
-            }
+//            for( Node input : WorkflowUtil.getInputs( task ) )
+//            {
+//                String expression = WorkflowUtil.getExpression( input );
+//                if( expression != null && !expression.isEmpty() )
+//                {
+//                    String name = WorkflowUtil.getName( input );
+//                    if (name.contains( "," ))
+//                    {
+//                        System.out.println( "" );
+//                    }
+//                    WorkflowUtil.addBeforeCommand( task,
+//                            new ExpressionInfo( WorkflowUtil.getType( input ), name, "getDefault(" + name + ", " + expression + ")" ) );
+//                }
+//            }
+            processDefaultInputs( task );
 
             boolean hasStdout = false;
             boolean hasStdErr = false;
@@ -134,6 +137,10 @@ public class NextFlowPreprocessor
             if( expression == null || expression.isEmpty() )
                 continue;
 
+            if (WorkflowUtil.isOutput(node) && expression.contains( "if " ))
+            {
+                System.out.println( "" );
+            }
             AstExpression astExpression = new ExpressionParser().parseExpression( expression );
             expression = new WDLNextflowFormatter().format( astExpression );
 
@@ -182,9 +189,12 @@ public class NextFlowPreprocessor
 
     private static boolean isOrdinaryWorkflowExpression(Node node)
     {
-        return WorkflowUtil.isExpression( node )
-                && isWorkflowScope( node.getCompartment() )
-                && node.getAttributes().getValue( "wrappedSources" ) == null;
+        if (node instanceof Diagram)
+            return false;
+        Compartment parent = node.getCompartment();
+        boolean workflowExpression = WorkflowUtil.isExpression( node ) && isWorkflowScope( parent );
+        boolean callInput = WorkflowUtil.isInput( node ) && WorkflowUtil.isCall( parent ) && isWorkflowScope( parent.getCompartment() );
+        return ( workflowExpression || callInput ) && node.getAttributes().getValue( "wrappedSources" ) == null;
     }
 
     /**
@@ -230,7 +240,10 @@ public class NextFlowPreprocessor
             if( reference == null || reference.isEmpty() || replacements.containsKey( reference ) )
                 continue;
 
-            WorkflowValueKind kind = getWorkflowSourceKind( source, node.getCompartment(), workflowExpressions, kinds );
+            Compartment scope = node.getCompartment();
+            if( WorkflowUtil.isCall( scope ) )
+                scope = scope.getCompartment();
+            WorkflowValueKind kind = getWorkflowSourceKind( source, scope, workflowExpressions, kinds );
             if( kind == WorkflowValueKind.VALUE )
                 continue;
 
@@ -542,6 +555,9 @@ public class NextFlowPreprocessor
                 AstExpression ast = new ExpressionParser().parseExpression( expression );
                 expression = new WDLNextflowFormatter().format( ast );
                 expression = processExpression( expression, getVariables( task ) );
+                String type = info.getType();
+                if( type != null && type.replaceAll( "\\s+", "" ).equals( "Map[String,String]" ) )
+                    expression = "coerceStringMap(" + expression + ")";
                 info.setExpression( expression );
             }
         }
@@ -918,7 +934,7 @@ public class NextFlowPreprocessor
         return variables;
     }
 
-    private String processExpression(String expression, Map<String, String> variables)
+    private String processExpression(String expression, Map<String, String> variables) throws ParseException
     {
         expression = removeGlobs( expression );
         expression = processWDLFunctions( expression, false );
@@ -1113,7 +1129,7 @@ public class NextFlowPreprocessor
                     .filter( n -> WorkflowUtil.isCycleVariable( n ) && WorkflowUtil.getName( n ).equals( index ) ).findAny().orElse( null );
             if( arrayIndex != null )
                 return input;
-            String nextFlowStyle = "get(" + arrayName + ", " + index + ")";
+            String nextFlowStyle = "getElement(" + arrayName + ", " + index + ")";
             input = input.replace( matcher.group(), nextFlowStyle );
         }
         return input;
@@ -1166,7 +1182,11 @@ public class NextFlowPreprocessor
                         String nodeName = DefaultSemanticController.generateUniqueName( diagram, node.getName() );
                         Node clone = node.clone( conditional.getCompartment(), nodeName );
                         WorkflowUtil.setExpressionInfo( clone, WorkflowUtil.getExpressionInfo( node ) );
-                        WorkflowUtil.setExpression( clone, "null" );
+                        // Wrapped call outputs and direct conditional output aliases
+                        // are channels. A skipped call contributes one absent WDL value.
+                        boolean channel = node.getAttributes().getValue( "wrappedSources" ) != null
+                                || Boolean.TRUE.equals( node.getAttributes().getValue( VALUE_CHANNEL_ATTR ) );
+                        WorkflowUtil.setExpression( clone, channel ? "Channel.value(wdlNull())" : "null" );
                         conditional.getCompartment().put( clone );
 
                         Edge edge1 = new Edge( new Stub( null, clone.getName() + " interact " + node.getName(), WDLConstants.LINK_TYPE ),
@@ -1247,7 +1267,7 @@ public class NextFlowPreprocessor
         return str.replace( "^\\#", "^#" );
     }
 
-    private String processVariables(String command, Map<String, String> candidateVariables, boolean inCommand)
+    private String processVariables(String command, Map<String, String> candidateVariables, boolean inCommand) throws ParseException
     {
         Set<String> replaced = new HashSet<>();
         while( true )
@@ -1293,6 +1313,26 @@ public class NextFlowPreprocessor
                 break;
 
             String variable = tildaVariables.get( 0 );
+            String content = variable.trim();
+
+            boolean simpleReference = content.matches( "[a-zA-Z_][a-zA-Z0-9_]*(\\.[a-zA-Z_][a-zA-Z0-9_]*)*" );
+            boolean simpleFunction = content.matches( "[a-zA-Z_][a-zA-Z0-9_]*\\([^()]*\\)" );
+            boolean hasOptions = content.matches( "(?s)^(sep|default|true|false)\\s*=.*" );
+
+            if( !inCommand && !content.isEmpty() && !simpleReference && !simpleFunction && !hasOptions )
+            {
+                AstExpression ast = new ExpressionParser().parseExpression( content );
+                String formatted = new WDLNextflowFormatter().format( ast );
+                formatted = processWDLFunctions( formatted, false );
+                String placeholder = "~{" + variable + "}";
+                String interpolation = "${" + formatted + "}";
+
+                // Groovy interpolation requires double quotes.
+                command = command.replace( "'" + placeholder + "'", "\"" + interpolation + "\"" );
+                command = command.replace( placeholder, interpolation );
+                replaced.add( variable );
+                continue;
+            }
             String original = variable;
             if( variable.contains( "(" ) )//this is function
             {
@@ -1544,7 +1584,10 @@ public class NextFlowPreprocessor
                 ExpressionInfo expressionInfo = WorkflowUtil.getExpressionInfo( output );
                 if( expressionInfo.getExpression() != null )
                 {
-                    Node expressionNode = DiagramGenerator.createExpressionNode( diagram, expressionInfo.clone() );
+                    Compartment expressionParent = getWorkflowOutputExpressionParent( diagram, output );
+                    Node expressionNode = DiagramGenerator.createExpressionNode( expressionParent, expressionInfo.clone() );
+                    if( WorkflowUtil.isConditional( expressionParent ) )
+                        expressionNode.getAttributes().add( new DynamicProperty( VALUE_CHANNEL_ATTR, Boolean.class, true ) );
                     for( Edge edge : output.getEdges() )
                     {
                         if( edge.getOutput().equals( output ) )
@@ -1560,6 +1603,39 @@ public class NextFlowPreprocessor
                 }
             }
         }
+    }
+
+    /**
+     * A direct reference to the output of a call in a native workflow-level if
+     * must be evaluated only when that call has actually been invoked. Do not
+     * move compound expressions, scatter outputs, or channel-based conditions.
+     */
+    private static Compartment getWorkflowOutputExpressionParent(Diagram diagram, Node output)
+    {
+        List<Node> sources = WorkflowUtil.getSources( output ).distinct().toList();
+        if( sources.size() != 1 )
+            return diagram;
+
+        Node source = sources.get( 0 );
+        Compartment call = source.getCompartment();
+        if( !WorkflowUtil.isOutput( source ) || !WorkflowUtil.isCall( call ) )
+            return diagram;
+
+        Compartment conditional = call.getCompartment();
+        if( !WorkflowUtil.isConditional( conditional ) || !isWorkflowScope( conditional.getCompartment() )
+                || ConditionalProcessor.isChannelCondition( conditional ) )
+            return diagram;
+
+        String expression = WorkflowUtil.getExpression( output );
+        if( expression == null )
+            return diagram;
+
+        expression = expression.trim();
+        if( expression.equals( WorkflowUtil.getQualifiedName( source ) )
+                || expression.equals( getWorkflowSourceReference( source ) ) )
+            return conditional;
+
+        return diagram;
     }
 
     /**
@@ -1604,6 +1680,18 @@ public class NextFlowPreprocessor
         {
             diagram.getAttributes().add( new DynamicProperty( "autoOutputs", Boolean.class, true ) );
             DiagramGenerator.addOutputs( diagram );
+
+            // Preserve the WDL call.output name before wrapping/collecting outputs.
+            for( Node output : WorkflowUtil.getExternalOutputs( diagram ) )
+            {
+                Node source = WorkflowUtil.getSource( output );
+                if( source != null && WorkflowUtil.isCall( source.getCompartment() ) )
+                {
+                    String name = ReservedNameProcessor.getOriginalCallName( source.getCompartment() )
+                            + "." + ReservedNameProcessor.getOriginalName( source );
+                    output.getAttributes().add( new DynamicProperty( AUTO_OUTPUT_NAME_ATTR, String.class, name ) );
+                }
+            }
         }
     }
 
@@ -2267,5 +2355,33 @@ public class NextFlowPreprocessor
         }
 
         return result.toString();
+    }
+    
+    private void processDefaultInputs(Compartment task)
+    {
+        List<ExpressionInfo> declarations = new ArrayList<>();
+
+        for( Node input : WorkflowUtil.getInputs( task ) )
+        {
+            String expression = WorkflowUtil.getExpression( input );
+
+            if( expression != null && !expression.isEmpty() )
+            {
+                String name = WorkflowUtil.getName( input );
+
+                declarations.add( new ExpressionInfo(
+                        WorkflowUtil.getType( input ),
+                        name,
+                        "getDefault(" + name + ", " + expression + ")" ) );
+            }
+        }
+
+        for( ExpressionInfo declaration : WorkflowUtil.getBeforeCommandExpressions( task ) )
+        {
+            declarations.add( declaration );
+        }
+
+        WorkflowUtil.setBeforeCommand(
+                task, declarations.toArray( ExpressionInfo[]::new ) );
     }
 }

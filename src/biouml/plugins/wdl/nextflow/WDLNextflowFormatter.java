@@ -164,7 +164,7 @@ public class WDLNextflowFormatter extends ExpressionFormatter
     {
         int indexes = node.jjtGetNumChildren() - 1;
         for( int i = 0; i < indexes; i++ )
-            result.append( "get(" );
+            result.append( "getElement(" );
         processNode( node.jjtGetChild( 0 ) );
         for( int i = 1; i < node.jjtGetNumChildren(); i++ )
         {

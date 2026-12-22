@@ -20,6 +20,7 @@ import biouml.plugins.wdl.WorkflowVelocityHelper;
 import biouml.plugins.wdl.diagram.WDLConstants;
 import biouml.plugins.wdl.model.CommandInfo;
 import biouml.plugins.wdl.model.ExpressionInfo;
+import biouml.plugins.wdl.parser2.VariableRenamer;
 import one.util.streamex.StreamEx;
 
 public class NextFlowVelocityHelper extends WorkflowVelocityHelper
@@ -247,22 +248,35 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
 
     private String getExternalInputDefault(Node input)
     {
-        String expression = getExpression( input );
-        String type = WorkflowUtil.getType( input );
+        String expression = getExpression(input);
+        String type = WorkflowUtil.getType(input);
         if( expression != null && !expression.isEmpty() )
+        {
+            expression = VariableRenamer.replaceReferences( expression, getExternalParameterReferences() );
             return resolveExternalFileDefault( type, expression );
-
+        }
         if( type.startsWith( "Array" ) && type.contains( "File" ) )
             return "[]";
+
         return "wdlNull()";
     }
-
+    
     public String getExternalInput(Node input)
     {
         if( input == null )
             return "??";
 
         return getParameterReference( input ) + " = " + getExternalInputDefault( input );
+    }
+    
+    private Map<String, String> getExternalParameterReferences()
+    {
+        Map<String, String> references = new HashMap<>();
+
+        for (Node input : getExternalParameters())
+            references.put(input.getName(), getParameterReference(input));
+
+        return references;
     }
 
     public String getVersion()
@@ -476,7 +490,13 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
             {
                 if (name.equals( "publishDir" ))
                         return parts[1];
-                return "{"+ substituteVariables( parts[1], process ) +"}";//substituteVariables( parts[1], process );
+                
+                String expression = substituteVariables(parts[1], process);
+                
+                if (name.equals("memory"))
+                    expression = "memory_wdl(" + expression + ")";
+                
+                return "{"+ expression +"}";//substituteVariables( parts[1], process );
             }
         }
         return null;
@@ -539,7 +559,7 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
 
     public String[] getMandatoryFunctions()
     {
-        return new String[] {"conditionalChannel", "conditionalInput", "wdlNull", "optFile", "toChannel", "get", "getDefault", "combineAll", "mergeAll","saveOutputs", "noNull", "fileOrNull", "orNull", "pair", "range",
+        return new String[] {"memory_wdl", "coerceStringMap", "conditionalChannel", "conditionalInput", "wdlNull", "optFile", "toChannel", "getElement", "getDefault", "combineAll", "mergeAll","saveOutputs", "noNull", "fileOrNull", "orNull", "pair", "range",
                 "stringify_wdl", "toArray", "sep_wdl", "collectScatterValues", "addValue", "addValues", "addScatter", "collectScatter", "createScatter", "calcInScatter", "condition", "addConditionalValue", "addConditionalValues", "contextValue"};
     }
     
@@ -781,43 +801,75 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
         boolean isWindows = System.getProperty( "os.name" ).startsWith( "Windows" );
         String outputDirArg = "\"" + getResultPath() + "\"";
         String idt = "    ";
+
         StringBuilder sb = new StringBuilder();
         sb.append( "saveOutputs(\n" );
         sb.append( idt + "[\n" );
+
         List<Node> outputs = WorkflowUtil.getExternalOutputs( diagram );
+
         for( int i = 0; i < outputs.size(); i++ )
         {
             Node output = outputs.get( i );
             boolean isLast = i == outputs.size() - 1;
+
             String outputName = getName( output );
             String channel = workflowName + ".out." + outputName;
-            String channelType = "\"" +WorkflowUtil.getType( output )+ "\"";
-            String channelName = "\"" + originalWorkflowName + "." + ReservedNameProcessor.getOriginalName( output ) + "\"";
-           
+            String channelType = "\"" + WorkflowUtil.getType( output ) + "\"";
+            String channelName = "\"" + originalWorkflowName + "."
+                    + ReservedNameProcessor.getOriginalName( output ) + "\"";
+
             if( diagram.getAttributes().getProperty( "autoOutputs" ) != null )
             {
-                Node source = WorkflowUtil.getSource( output );
-                String name = getName( source );
-                if (name.endsWith( "_collected" ))
+                String autoOutputName = output.getAttributes().getValueAsString(
+                        NextFlowPreprocessor.AUTO_OUTPUT_NAME_ATTR );
+
+                if( autoOutputName != null )
                 {
-                    source = WorkflowUtil.getSource( source );
+                    channelName = "\"" + originalWorkflowName + "."
+                            + autoOutputName + "\"";
                 }
-                Compartment call = null;
-                if( source != null )
-                    call = source.getCompartment();
-                if( WorkflowUtil.isCall( call ) )
-                    channelName = "\"" + originalWorkflowName + "." + ReservedNameProcessor.getOriginalCallName( call )
-                            + "." + ReservedNameProcessor.getOriginalName( source ) + "\"";
+                else
+                {
+                    Node source = WorkflowUtil.getSource( output );
+
+                    if( source != null )
+                    {
+                        String name = getName( source );
+
+                        if( name != null && name.endsWith( "_collected" ) )
+                        {
+                            source = WorkflowUtil.getSource( source );
+                        }
+
+                        if( source != null )
+                        {
+                            Compartment call = source.getCompartment();
+
+                            if( WorkflowUtil.isCall( call ) )
+                            {
+                                channelName = "\"" + originalWorkflowName + "."
+                                        + ReservedNameProcessor.getOriginalCallName( call )
+                                        + "." + ReservedNameProcessor.getOriginalName( source )
+                                        + "\"";
+                            }
+                        }
+                    }
+                }
             }
+
             sb.append( idt + idt + "[\n" );
             sb.append( idt + idt + idt + "channel: " + channel + ",\n" );
             sb.append( idt + idt + idt + "name: " + channelName + ",\n" );
             sb.append( idt + idt + idt + "type: " + channelType + "\n" );
             sb.append( idt + idt + "]" );
+
             if( !isLast )
                 sb.append( "," );
+
             sb.append( "\n" );
         }
+
         sb.append( idt + "],\n" );
         sb.append( idt + outputDirArg + ",\n" );
         sb.append( idt + isWindows + "\n" );

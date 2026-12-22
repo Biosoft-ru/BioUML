@@ -28,7 +28,7 @@ public class ReservedNameProcessor
 {
     // Groovy keywords, plus a few Nextflow-specific script names.
     // Context-sensitive Groovy identifiers are deliberately not included.
-    private static final Set<String> RESERVED_NAMES = Set.of( "abstract", "as", "assert", "break", "case", "catch", "class", "const",
+    private static final Set<String> RESERVED_NAMES = Set.of( "abstract", "as", "assert", "break", "case", "catch", "class", "Class", "const",
             "continue", "def", "default", "do", "else", "enum", "extends", "false", "final", "finally", "for", "goto", "if", "implements",
             "import", "in", "instanceof", "interface", "native", "new", "null", "package", "private", "protected", "public", "return",
             "static", "strictfp", "super", "switch", "synchronized", "this", "throw", "throws", "trait", "transient", "true", "try", "void",
