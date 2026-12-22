@@ -45,12 +45,8 @@ public class AstTask extends AstScope
         List<AstDeclaration> result = new ArrayList<>();
         for( Node node : children )
         {
-            if( node instanceof AstCommand )
-               break;
-
             if( node instanceof AstDeclaration )
                 result.add( (AstDeclaration)node );
-
         }
         return result;
     }
