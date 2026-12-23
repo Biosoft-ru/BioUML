@@ -399,14 +399,10 @@ public class WorkflowUtil
     
     public static void setExpression(Node n, String expression)
     {
-        if (getExpressionInfo( n ) == null)
-        {
-            ExpressionInfo info = new ExpressionInfo();
-            info.setType(getType(n));
-            info.setName( getName(n) );
-            setExpressionInfo( n, info );
-        }
-        getExpressionInfo( n ).setExpression( expression );
+        ExpressionInfo existing = getExpressionInfo( n );
+        ExpressionInfo info = ( existing != null ) ? existing.clone() : new ExpressionInfo( getType( n ), getName( n ), null );
+        info.setExpression( expression );
+        setExpressionInfo( n, info );
     }
     
     public static Integer getPosition(Node n)
@@ -1101,9 +1097,10 @@ public class WorkflowUtil
     public static String getAlias(Node call)
     {
         DynamicProperty dp = call.getAttributes().getProperty( WDLConstants.CALL_NAME_ATTR );
-        if( dp == null || dp.getValue() == null)
+        if( dp == null || dp.getValue() == null )
             return null;
-        return dp.getValue().toString();
+        String value = dp.getValue().toString();
+        return value.isEmpty() ? null : value;
     }
 
     public static String findExpression(String variable, Compartment process)
@@ -1274,6 +1271,8 @@ public class WorkflowUtil
     public static void setRuntimeProperty(Compartment process, String name, String property)
     {
         Map<String, String> runTime = WorkflowUtil.getRuntime( process );
+        if (runTime == null)
+            runTime = new HashMap<>();
         runTime.put( name, property );
         WorkflowUtil.setRuntime( process, runTime );
     }
