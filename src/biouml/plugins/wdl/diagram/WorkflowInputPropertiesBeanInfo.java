@@ -2,9 +2,9 @@ package biouml.plugins.wdl.diagram;
 
 import ru.biosoft.util.bean.BeanInfoEx2;
 
-public class WorkflowInputrPropertiesBeanInfo extends BeanInfoEx2<WorkflowInputProperties>
+public class WorkflowInputPropertiesBeanInfo extends BeanInfoEx2<WorkflowInputProperties>
 {
-    public WorkflowInputrPropertiesBeanInfo()
+    public WorkflowInputPropertiesBeanInfo()
     {
         super( WorkflowInputProperties.class );
     }
