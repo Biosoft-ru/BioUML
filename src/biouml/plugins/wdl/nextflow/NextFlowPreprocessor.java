@@ -1518,9 +1518,8 @@ public class NextFlowPreprocessor
             String alias = WorkflowUtil.getAlias( call );
             String taskName = WorkflowUtil.getTaskRef( call );
 
-            if( WorkflowUtil.findTask( taskName, diagram ) != null && alias != null )
+            if( WorkflowUtil.findTask( taskName, diagram ) != null && alias != null && !alias.isEmpty() )
             {
-                //                WorkflowUtil.setAlias( call, taskName );
                 WorkflowUtil.setResultName( call, alias );
             }
         }
@@ -1531,15 +1530,19 @@ public class NextFlowPreprocessor
             if( diagramRef != null && !diagramRef.isEmpty() )
                 continue;
 
+            String alias = WorkflowUtil.getAlias( call );
             String taskRef = WorkflowUtil.getTaskRef( call );
-            if( WorkflowUtil.getAlias( call ) != null && !taskRef.equals( WorkflowUtil.getAlias( call ) ) )
+            if( alias != null && !alias.isEmpty() && !taskRef.equals( alias ) )
             {
                 Compartment task = WorkflowUtil.findTask( taskRef, diagram );
                 if( task != null )
                 {
-                    Compartment copy = copyTask( task, WorkflowUtil.getAlias( call ) );//DefaultSemanticController.generateUniqueName( diagram, taskRef ) );
-                    String newTaskName = WorkflowUtil.getName( copy );
-                    WorkflowUtil.setTaskRef( call, newTaskName );
+                    Compartment copy = copyTask( task, alias );
+                    if( copy != null )
+                    {
+                        String newTaskName = WorkflowUtil.getName( copy );
+                        WorkflowUtil.setTaskRef( call, newTaskName );
+                    }
                 }
             }
         }
@@ -2143,7 +2146,7 @@ public class NextFlowPreprocessor
         for( Node output : result.recursiveStream().select( Node.class ).filter( n -> WorkflowUtil.isExpression( n ) || WorkflowUtil.isInput( n ) || WorkflowUtil.isExternalOutput( n ) ) )
         {
             String expression = WorkflowUtil.getExpression( output );
-            if( expression == null )
+            if( expression == null || expression.isEmpty())
                 continue;
             AstExpression astExpression = new ExpressionParser().parseExpression( expression );
             biouml.plugins.wdl.parser2.Node transformed = transformArrays( astExpression );
