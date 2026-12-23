@@ -1,7 +1,10 @@
 package biouml.plugins.wdl.cwl;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -17,7 +20,8 @@ import biouml.plugins.wdl.diagram.WDLConstants;
 
 public class CWLVelocityHelper extends WorkflowVelocityHelper
 {
-    private static String CWL_VERSION = "v1.2";
+    private static final String CWL_VERSION = "v1.2";
+    private static final Pattern PLACEHOLDER = Pattern.compile( "~\\{\\s*([A-Za-z0-9_.]+)\\s*\\}" );
 
     public CWLVelocityHelper(Diagram diagram)
     {
@@ -55,7 +59,7 @@ public class CWLVelocityHelper extends WorkflowVelocityHelper
     @Override
     public String getCommand(Compartment c)
     {
-        return super.getCommand( c );//.replace( "~{", "${" );
+        return super.getCommand( c );
     }
 
     public String getBaseCommand(Compartment c)
@@ -76,12 +80,41 @@ public class CWLVelocityHelper extends WorkflowVelocityHelper
     }
 
 
-    public List<String> getCommands(Compartment c)
+    public List<String> getCommands(Compartment task)
     {
-        String command = getCommand( c );
-        return splitCommands( command );
+        // Do not split a shell program into commands: indentation and empty lines
+        // can be significant, in particular inside a here-document.
+        String script = interpolate( getCommand( task ), task, false );
+        return Arrays.asList( script.split( "\\r\\n|\\r|\\n", -1 ) );
     }
-    
+
+    private String interpolate(String text, Compartment task, boolean glob)
+    {
+        Set<String> files = new HashSet<>();
+        for( Node input : getOrderedInputs( task ) )
+        {
+            if( "File".equals( getType( input ) ) )
+                files.add( getName( input ) );
+        }
+
+        Matcher matcher = PLACEHOLDER.matcher( text );
+        StringBuffer result = new StringBuffer();
+        while( matcher.find() )
+        {
+            String name = matcher.group( 1 );
+            String suffix = files.contains( name ) ? ( glob ? ".basename" : ".path" ) : "";
+            String value = "$(inputs." + name + suffix + ")";
+            matcher.appendReplacement( result, Matcher.quoteReplacement( value ) );
+        }
+        matcher.appendTail( result );
+        return result.toString();
+    }
+
+    public String getGlobExpression(Compartment task, Node output)
+    {
+        return interpolate( getExpression( output ), task, true );
+    }
+
     public List<String> splitCommands(String script)
     {
         String[] lines = script.split( "\\r?\\n" );
@@ -242,7 +275,7 @@ public class CWLVelocityHelper extends WorkflowVelocityHelper
     public String getType(Node n)
     {
         String type = WorkflowUtil.getType( n );
-        if( type.equals( "String" ) )
+        if( "String".equals( type ) )
             type = "string";
         return type;
     }
