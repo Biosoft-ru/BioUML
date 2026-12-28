@@ -9,13 +9,18 @@ import org.json.JSONObject;
 
 import biouml.model.Diagram;
 import biouml.plugins.wdl.cwl.CWLGenerator;
+import biouml.plugins.wdl.cwl.CWLParser;
 import biouml.plugins.wdl.nextflow.NextFlowGenerator;
 import biouml.plugins.wdl.RepositoryScriptLoader;
 import biouml.plugins.wdl.ScriptLoader;
+import biouml.plugins.wdl.nextflow.NextFlowImporter;
 import biouml.plugins.wdl.WDLGenerator;
 import biouml.plugins.wdl.nextflow.NextFlowRunner;
+import biouml.plugins.wdl.parser.AstStart;
+import biouml.plugins.wdl.parser.WDLParser;
 import biouml.plugins.wdl.WorkflowSettings;
 import biouml.plugins.wdl.diagram.WDLImporter;
+import biouml.plugins.wdl.diagram.WDLLayouter;
 import ru.biosoft.access.core.DataElementPath;
 import ru.biosoft.server.JSONUtils;
 import ru.biosoft.server.servlets.webservices.BiosoftWebRequest;
@@ -29,6 +34,7 @@ public class WDLWebProvider extends WebJSONProviderSupport
     //private static final String GET_DIAGRAM_VIEW = "get_diagram_view";
     private static final String DIAGRAM_TO_WDL = "diagram2wdl";
     private static final String WDL_TO_DIAGRAM = "wdl2diagram";
+    private static final String TEXT_TO_DIAGRAM = "text2diagram";
     private static final String RUN_WDL = "run";
 
     String outputDir = TempFiles.path( "nextflow" ).getAbsolutePath();
@@ -51,7 +57,7 @@ public class WDLWebProvider extends WebJSONProviderSupport
             }
             catch( Exception ex )
             {
-
+                log.log( Level.SEVERE, ex.getMessage(), ex );
             }
             JSONObject res = new JSONObject();
             res.put( "wdl", wdl );
@@ -60,17 +66,53 @@ public class WDLWebProvider extends WebJSONProviderSupport
             response.sendJSON( res );
 
         }
-        else if( WDL_TO_DIAGRAM.equals( action ) )
+        else if( TEXT_TO_DIAGRAM.equals( action ) )
         {
-            DataElementPath diagramPath = arguments.getDataElementPath();
-            Diagram diagram = WebDiagramsProvider.getDiagram( diagramPath.toString(), false );
-            String text = arguments.get( "wdl" );
-            WDLImporter wdlImporter = new WDLImporter();
-            wdlImporter.setScriptLoader( new RepositoryScriptLoader( ScriptLoader.WDL_TYPE, diagram.getOrigin().getCompletePath() ) );
-            diagram = wdlImporter.generateDiagram( text, diagram );
-            diagramPath.save( diagram );
-            OutputStream out = response.getOutputStream();
-            WebDiagramsProvider.sendDiagramChanges( diagram, out, "json" );
+            String type = arguments.get( "type" );
+            if( type.equals( "cwl" ) )
+            {
+                DataElementPath diagramPath = arguments.getDataElementPath();
+                Diagram diagram = WebDiagramsProvider.getDiagram( diagramPath.toString(), false );
+                String text = arguments.get( "text" );
+                diagram = new CWLParser().loadDiagram( text, diagram );
+                new WDLLayouter().layout( diagram );
+                //setDiagram( diagram );
+                //reloadNextflow();
+                //reloadWDL();
+                //setWDL( wdlGenerator.generate( diagram ) );
+                //TODO: update wdl and nextflow
+                diagramPath.save( diagram );
+                OutputStream out = response.getOutputStream();
+                WebDiagramsProvider.sendDiagramChanges( diagram, out, "json" );
+            }
+            else if( type.equals( "nextflow" ) )
+            {
+                DataElementPath diagramPath = arguments.getDataElementPath();
+                Diagram diagram = WebDiagramsProvider.getDiagram( diagramPath.toString(), false );
+                String text = arguments.get( "text" );
+                NextFlowImporter importer = new NextFlowImporter();
+                importer.setScriptLoader( new RepositoryScriptLoader( ScriptLoader.NEXTFLOW_TYPE, diagram.getOrigin().getCompletePath() ) );
+                diagram = importer.importNextflow( text, diagram );
+                new WDLLayouter().layout( diagram );
+                //TODO: update wdl and cwl
+                diagramPath.save( diagram );
+                OutputStream out = response.getOutputStream();
+                WebDiagramsProvider.sendDiagramChanges( diagram, out, "json" );
+            }
+            else if( type.equals( "wdl" ) )
+            {
+                DataElementPath diagramPath = arguments.getDataElementPath();
+                Diagram diagram = WebDiagramsProvider.getDiagram( diagramPath.toString(), false );
+                String text = arguments.get( "text" );
+                text = text.replace( "<<<", "{" ).replace( ">>>", "}" );//TODO: fix parsing <<< >>>
+                WDLImporter wdlImporter = new WDLImporter();
+                diagram = wdlImporter.generateDiagram( text, diagram );
+                new WDLLayouter().layout( diagram );
+                //TODO: update cwl and nextflow
+                diagramPath.save( diagram );
+                OutputStream out = response.getOutputStream();
+                WebDiagramsProvider.sendDiagramChanges( diagram, out, "json" );
+            }
         }
         else if( RUN_WDL.equals( action ) )
         {

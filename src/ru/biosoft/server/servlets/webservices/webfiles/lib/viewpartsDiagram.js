@@ -6527,14 +6527,16 @@ function WDLViewPart()
     
     this.wdl2diagramActionClick = function()
     {
-        queryBioUML("web/wdl/wdl2diagram",
+        queryBioUML("web/wdl/text2diagram",
         {
             de: _this.diagram.completeName,
-            wdl: _this.scriptEditor.wdl.editor.getValue()
+            text: _this.scriptEditor[_this.type].editor.getValue(),
+            type: _this.type
         }, function(data)
         {
             _this.diagram.setChanged(true);
             _this.diagram.updateDocumentView();
+            //TODO: call diagram2wdlActionClick to update all parts?
         },
         function(data)
         {
@@ -6551,7 +6553,7 @@ function WDLViewPart()
             settings: settings
         }, function(data)
         {
-            refreshTreeBranch(data.values.result);
+            refreshTreeBranch(data.values.result, true, true);
             openBranch(data.values.result);
             _this.mainLogDiv.show();
             updateLog(_this.mainLogDiv,data.values.log);
