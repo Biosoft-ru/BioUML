@@ -71,6 +71,15 @@ public class NextFlowPreprocessor
     public Diagram preprocess(Diagram diagram) throws Exception
     {
         Diagram result = diagram.clone( diagram.getOrigin(), diagram.getName() );
+        // diagram.clone() shares attribute values that are not DynamicPropertySetSupport (e.g. ExpressionInfo)
+        // with the original diagram, so in-place mutations below would leak into it.
+        // Re-clone every EXPRESSION_INFO to restore the isolation (setExpressionInfo stores info.clone()).
+        for( Node n : result.recursiveStream().select( Node.class ) )
+        {
+            ExpressionInfo info = WorkflowUtil.getExpressionInfo( n );
+            if( info != null )
+                WorkflowUtil.setExpressionInfo( n, info );
+        }
         versionWDL = diagram.getAttributes().getValueAsString( WDLConstants.WDL_VERSION_ATTR );
         result.getAttributes().add( new DynamicProperty( WDLConstants.WDL_VERSION_ATTR, String.class, versionWDL ) );
 
