@@ -38,9 +38,12 @@ import biouml.plugins.wdl.WorkflowSettings;
 import biouml.plugins.wdl.WorkflowUtil;
 import one.util.streamex.StreamEx;
 import ru.biosoft.access.DataCollectionUtils;
+import ru.biosoft.access.DataElementImporterRegistry;
 import ru.biosoft.access.FileImporter;
+import ru.biosoft.access.DataElementImporterRegistry.ImporterInfo;
 import ru.biosoft.access.core.DataCollection;
 import ru.biosoft.access.core.DataElement;
+import ru.biosoft.access.core.DataElementImporter;
 import ru.biosoft.access.core.DataElementPath;
 
 public class NextFlowRunner
@@ -442,7 +445,14 @@ public class NextFlowRunner
                 {
                     subCollection = DataCollectionUtils.createSubCollection( dc.getCompletePath().getChildPath( outputName ) );
                 }
-                new FileImporter().doImport( subCollection, new File(path), outputName, null, log );
+                File file = new File( path );
+                DataElementImporter importer = null;
+                ImporterInfo[] info = DataElementImporterRegistry.getAutoDetectImporter( file, subCollection, false );
+                if( info != null && info.length > 0 )
+                    importer = info[0].cloneImporter();
+                else
+                    importer = new FileImporter();
+                importer.doImport( subCollection, file, outputName, null, log );
             }
             else if (type.equals( "Array[File]" ) || type.equals( "Array[File]?" ))
             {
