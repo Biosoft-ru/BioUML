@@ -112,6 +112,8 @@ public class WDLVelocityHelper extends WorkflowVelocityHelper
     {
         Map<String, String> result = new HashMap<String, String>();
         Map<String, String> runtime = WorkflowUtil.getRuntime( c );
+        if (runtime == null)
+            return new HashMap<String, String>();
         for( Entry<String, String> entry : runtime.entrySet() )
         {
             String wdlName = toWDLRuntimeName( entry.getKey() );
@@ -126,5 +128,14 @@ public class WDLVelocityHelper extends WorkflowVelocityHelper
         if( runtime.equals( "publishDir" ) )
             return null;
         return runtime;
+    }
+    
+    @Override
+    public String getType(Node n)
+    {
+        String type =  WorkflowUtil.getType( n );
+        if (type == null)
+            type ="String";
+        return type;
     }
 }

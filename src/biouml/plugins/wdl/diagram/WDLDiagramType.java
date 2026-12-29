@@ -1,15 +1,20 @@
 package biouml.plugins.wdl.diagram;
 
+import java.util.HashMap;
+import java.util.Map;
+
 import javax.annotation.Nonnull;
 
 import com.developmentontheedge.beans.annot.PropertyName;
 
 import ru.biosoft.access.core.DataCollection;
+import biouml.model.Compartment;
 import biouml.model.Diagram;
 import biouml.model.DiagramTypeSupport;
 import biouml.model.Edge;
 import biouml.model.Node;
 import biouml.plugins.wdl.WorkflowUtil;
+import biouml.plugins.wdl.model.ExpressionInfo;
 import biouml.standard.type.Base;
 import biouml.standard.type.DiagramInfo;
 
@@ -73,5 +78,46 @@ public class WDLDiagramType extends DiagramTypeSupport
     public boolean isGeneralPurpose()
     {
         return true;
+    }
+    
+    @Override
+    public void postProcessClone(Diagram source, Diagram clone)
+    {
+        super.postProcessClone( source, clone );
+        for( Node n : clone.recursiveStream().select( Node.class ) )
+        {
+            ExpressionInfo info = WorkflowUtil.getExpressionInfo( n );
+            if( info != null )
+                WorkflowUtil.setExpressionInfo( n, info ); // calls info.clone()
+
+            if( WorkflowUtil.isStruct( n ) )
+            {
+                ExpressionInfo[] members = WorkflowUtil.getStructMembers( n );
+                if( members.length > 0 )
+                {
+                    ExpressionInfo[] copy = new ExpressionInfo[members.length];
+                    for( int i = 0; i < members.length; i++ )
+                        copy[i] = members[i].clone();
+                    WorkflowUtil.setStructMembers( n, copy );
+                }
+            }
+        }
+        for( Compartment task : WorkflowUtil.getTasks( clone ) )
+        {
+            ExpressionInfo[] before = WorkflowUtil.getBeforeCommandExpressions( task );
+            if( before.length > 0 )
+            {
+                ExpressionInfo[] copy = new ExpressionInfo[before.length];
+                for( int i = 0; i < before.length; i++ )
+                    copy[i] = before[i].clone();
+                WorkflowUtil.setBeforeCommand( task, copy );
+            }
+            Map<String, String> hints = WorkflowUtil.getHints( task );
+            if( hints != null )
+                WorkflowUtil.setHints( task, new HashMap<>( hints ) );
+            Map<String, String> reqs = WorkflowUtil.getRequirements( task );
+            if( reqs != null )
+                WorkflowUtil.setRequirements( task, new HashMap<>( reqs ) );
+        }
     }
 }

@@ -14,11 +14,22 @@ import biouml.plugins.wdl.nextflow.NextFlowImporter;
 public class ArgumentsCollector extends NextflowVisitor
 {
     Set<String> arguments = new HashSet<>();
+    private NextFlowImporter importer = null;
+    
+    public ArgumentsCollector( )
+    {
 
+    }
+    
+    public ArgumentsCollector(NextFlowImporter importer)
+    {
+        this.importer = importer;
+    }
+    
     @Override
     public boolean doVisit(Expression expression)
     {
-        if ( NextFlowImporter.isTaskCall( expression ))
+        if ( importer != null && importer.isTaskCall( expression ))
         {
             arguments.add( getCallName( (MethodCallExpression)expression )  );
             return false;

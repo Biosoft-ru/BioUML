@@ -48,7 +48,7 @@ public class WorkflowSettings extends Option
             String name = WorkflowUtil.getName( externalParameter );
             Object value = WorkflowUtil.getExpression( externalParameter );
             Class clazz = String.class;
-            if( type.equals( "File" ) || type.equals( "Array[File]" ) )
+            if( "File".equals( type ) || "Array[File]".equals( type ) )
             {
                 if( value != null )
                     value = DataElementPath.create( value.toString() );

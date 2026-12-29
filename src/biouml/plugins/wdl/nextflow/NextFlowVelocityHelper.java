@@ -217,7 +217,7 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
 
     public boolean commandNeedsQuotes(String type)
     {
-        return !type.equals( CommandInfo.TYPE_EXEC );
+        return type != null && !type.equals( CommandInfo.TYPE_EXEC );
     }
 
     public String getNextflowCallableName(Compartment definition)

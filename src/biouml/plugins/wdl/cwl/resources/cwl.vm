@@ -13,15 +13,18 @@
 #######################################################################################
 #macro(callCWL $step)
        $helper.getCallName($step ):
-         in:
 #set ( $inputs = $helper.getOrderedInputs($step) )
+#if ($inputs.size() == 0)
+         in: []
+#else
+         in:
 #foreach($input in $inputs)
            $helper.getName($input): $helper.getCleanExpression($input)
 #end
-#set ( $outputs = $helper.getOutputs($step) )    
+#end
+#set ( $outputs = $helper.getOutputs($step) )
          out: [#foreach($output in $outputs)$helper.getName($output)#comma($outputs)#end]
-         run:
-           "#$helper.getTaskRef($step)"
+         run: "#$helper.getTaskRef($step)"
 #end
 #######################################################################################
 #######################################START###########################################
@@ -35,10 +38,6 @@ $BR$graph:
 #######################################################################################
 - class: Workflow
   id: main
-$BR  requirements:
-  - class: MultipleInputFeatureRequirement
-  - class: ScatterFeatureRequirement
-  - class: InlineJavascriptRequirement
 #set ($externalParameters = $helper.getExternalParameters())
 #if ($externalParameters.size() == 0)
 $BR  inputs: []
@@ -79,47 +78,39 @@ $BR  steps:
 $BR
 - class: CommandLineTool
   id: $task.getName()
-#set ($hasFiles = 0)
-#foreach( $input in $inputs )
-#if($helper.getType($input) == "File")
-#set ($hasFiles = 1)
-#end
-#end
 #set( $docker = $helper.getContainer($task) )
-#if( $docker || $hasFiles == 1)
-$BR  hints:
-#end
 #if( $docker )
+$BR  hints:
     DockerRequirement:
       dockerPull: $docker
-#end
-#if ($hasFiles == 1)
-    InitialWorkDirRequirement:
-      listing:
-#foreach( $input in $inputs )
-#if($helper.getType($input) == "File")
-        - entryname: $(inputs.${helper.getName($input)}.basename)
-          entry: $(inputs.${helper.getName($input)})
-#end
-#end
 #end
 $BR  baseCommand: sh
 $BR  arguments:
     - "-c"
     - valueFrom: |
-#set( $args = $helper.getCommands($task) )
-#foreach( $arg in $args )#if( $args.size() > 1 && $velocityCount > 1 ) && \ $BR        #else        #end$arg#end
-$BR$BR  inputs:
-#foreach( $input in $inputs )  
+        set -e
+#foreach( $line in $helper.getCommands($task) )
+        $line
+#end
+#if ($inputs.size() == 0)
+$BR  inputs: []
+#else
+$BR  inputs:
+#foreach( $input in $inputs )
     $helper.getName($input):
       type: $helper.getType($input)
 #end
-$BR  outputs:
+#end
 #set ($outputs = $helper.getOutputs($task))
+#if ($outputs.size() == 0)
+$BR  outputs: []
+#else
+$BR  outputs:
 #foreach( $output in $outputs )
     $helper.getName($output):
       type: $helper.getType($output)
       outputBinding:
-        glob: $helper.getGlobExpression($output)
+        glob: $helper.getGlobExpression($task, $output)
+#end
 #end
 #end

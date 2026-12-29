@@ -598,7 +598,8 @@ public class DiagramGenerator
         c.setShapeSize( new Dimension( 200, 0 ) );
         c.setTitle( title );
         WorkflowUtil.setTaskRef( c, taskRef );
-        WorkflowUtil.setAlias(c, alias);
+        if( alias != null && !alias.isEmpty() )
+            WorkflowUtil.setAlias( c, alias );
 
         if( diagramRef != null )
             WorkflowUtil.setDiagramRef( c, diagramRef );
@@ -649,6 +650,10 @@ public class DiagramGenerator
                     if( WorkflowUtil.getExpression( node ) != null )
                         WorkflowUtil.setDefaultValue( portNode, WorkflowUtil.getExpression( node ) );
                     inputs++;
+                }
+                else
+                {
+                    continue;
                 }
                 WorkflowUtil.setName( portNode, WorkflowUtil.getName( node ) );
                 WorkflowUtil.setType( portNode, WorkflowUtil.getType( node ) );
