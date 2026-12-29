@@ -6411,6 +6411,7 @@ function WDLViewPart()
                 this.needUpdate.wdl = true;
                 this.needUpdate.nextflow = true;
 				this.needUpdate.cwl = true;
+                setToolbarButtonEnabled(_this.runAction, true);
                 //this.diagram2wdlActionClick();
             }
         }
@@ -6518,7 +6519,6 @@ function WDLViewPart()
             _this.needUpdate["wdl"] = true;
             _this.needUpdate["nextflow"] = true;
 			_this.needUpdate["cwl"] = true;
-            setToolbarButtonEnabled(_this.runAction, true);
         },
         function(data)
         {
@@ -6562,8 +6562,16 @@ function WDLViewPart()
             settings: settings
         }, function(data)
         {
-            refreshTreeBranch(data.values.result, true, true);
-            openBranch(data.values.result);
+            var path = data.values.result;
+            if(path)
+            {
+                refreshTreeBranch(path, true, true);
+            
+                setTimeout(function()
+                {
+                    openBranch(data.values.result);
+                }, 200);
+            }
             _this.mainLogDiv.show();
             updateLog(_this.mainLogDiv,data.values.log);
             setToolbarButtonEnabled(_this.runAction, true);
