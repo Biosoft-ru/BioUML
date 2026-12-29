@@ -50,15 +50,7 @@ public class WDLWebProvider extends WebJSONProviderSupport
             Diagram diagram = WebDiagramsProvider.getDiagram( diagramPath.toString(), false );
             String wdl = new WDLGenerator().generate( diagram );
             String nextflow = new NextFlowGenerator().generate( diagram );
-            String cwl = "";
-            try
-            {
-                cwl = new CWLGenerator().generate( diagram );
-            }
-            catch( Exception ex )
-            {
-                log.log( Level.SEVERE, ex.getMessage(), ex );
-            }
+            String cwl = new CWLGenerator().generate( diagram );
             JSONObject res = new JSONObject();
             res.put( "wdl", wdl );
             res.put( "nextflow", nextflow );
@@ -76,11 +68,6 @@ public class WDLWebProvider extends WebJSONProviderSupport
                 String text = arguments.get( "text" );
                 diagram = new CWLParser().loadDiagram( text, diagram );
                 new WDLLayouter().layout( diagram );
-                //setDiagram( diagram );
-                //reloadNextflow();
-                //reloadWDL();
-                //setWDL( wdlGenerator.generate( diagram ) );
-                //TODO: update wdl and nextflow
                 diagramPath.save( diagram );
                 OutputStream out = response.getOutputStream();
                 WebDiagramsProvider.sendDiagramChanges( diagram, out, "json" );
@@ -94,7 +81,6 @@ public class WDLWebProvider extends WebJSONProviderSupport
                 importer.setScriptLoader( new RepositoryScriptLoader( ScriptLoader.NEXTFLOW_TYPE, diagram.getOrigin().getCompletePath() ) );
                 diagram = importer.importNextflow( text, diagram );
                 new WDLLayouter().layout( diagram );
-                //TODO: update wdl and cwl
                 diagramPath.save( diagram );
                 OutputStream out = response.getOutputStream();
                 WebDiagramsProvider.sendDiagramChanges( diagram, out, "json" );
@@ -108,7 +94,6 @@ public class WDLWebProvider extends WebJSONProviderSupport
                 WDLImporter wdlImporter = new WDLImporter();
                 diagram = wdlImporter.generateDiagram( text, diagram );
                 new WDLLayouter().layout( diagram );
-                //TODO: update cwl and nextflow
                 diagramPath.save( diagram );
                 OutputStream out = response.getOutputStream();
                 WebDiagramsProvider.sendDiagramChanges( diagram, out, "json" );
