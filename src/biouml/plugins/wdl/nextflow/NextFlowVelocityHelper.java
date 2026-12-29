@@ -439,7 +439,16 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
     
     public String getOutputExpression(Node node)
     {
-        return getCallEmit( node );
+        String expression = getCallEmit( node );
+        if( expression != null && !expression.isEmpty() )
+            return expression;
+        // workflow output without an expression: derive the emit source from the connected call output.
+        // Note: the call is assigned as 'name = name( )' in the workflow body, so the reference must be
+        // 'name.port' — 'name.out.port' would access .out on the call result, which nextflow rejects.
+        Node callOutput = WorkflowUtil.findCallOutputSource( node );
+        if( callOutput != null )
+            return getCallName( callOutput.getCompartment() ) + "." + getName( callOutput );
+        return expression;
     }
 
     /**

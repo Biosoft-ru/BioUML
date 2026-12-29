@@ -253,6 +253,8 @@ public class CWLParser
             taskRef = taskRef.substring( 1 );
 
         Compartment task = (Compartment)diagram.findNode( taskRef );
+        if( task == null )
+            throw new Exception( "Can not resolve task '" + taskRef + "' referenced by step '" + name + "'" );
         String id = generateUniqueName( parent, name );
         Compartment call = new Compartment( parent, new Stub( null, id, WDLConstants.CALL_TYPE ) );
         call.setShapeSize( new Dimension( 200, 0 ) );
@@ -322,18 +324,33 @@ public class CWLParser
     public void addSourceEdges(Node node)
     {
         String expression = WorkflowUtil.getExpression( node );
+        if( expression == null )
+            return;
         if( expression.contains( "." ) )
         {
             String[] parts = expression.split( "\\." );
             String sourceCallName = parts[0];
             String sourcePortName = parts[1];
-            Node sourceCall = WorkflowUtil.findCall( sourceCallName, diagram );
-            Node sourcePort = (Node) ( (Compartment)sourceCall ).get( sourcePortName );
+            Compartment sourceCall = WorkflowUtil.findCall( sourceCallName, diagram );
+            if( sourceCall == null )
+                throw new IllegalStateException( "Can not resolve call '" + sourceCallName + "' in expression '" + expression + "'" );
+            // the port model name may differ from its workflow name (port names are made unique over the whole diagram),
+            // so look the port up by its workflow name first
+            Node sourcePort = WorkflowUtil.findOutput( sourcePortName, sourceCall );
+            if( sourcePort == null )
+                sourcePort = (Node)sourceCall.get( sourcePortName );
+            if( sourcePort == null )
+                throw new IllegalStateException(
+                        "Can not resolve output '" + sourcePortName + "' of call '" + sourceCallName + "' in expression '" + expression + "'" );
             DiagramGenerator.createLink( sourcePort, node);
         }
         else
         {
-            Node source = diagram.findNode( expression );
+            Node source = WorkflowUtil.findExternalParameter( expression, diagram );
+            if( source == null )
+                source = diagram.findNode( expression );
+            if( source == null )
+                throw new IllegalStateException( "Can not resolve '" + expression + "' in expression of node '" + node.getName() + "'" );
             DiagramGenerator.createLink( source, node );
         }
     }

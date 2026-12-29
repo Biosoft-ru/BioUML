@@ -1761,6 +1761,10 @@ public class NextFlowPreprocessor
             if( !WorkflowUtil.getType( output ).equals( "File" ) )
                 continue;
 
+            String expression = WorkflowUtil.getExpression( output );
+            if( expression == null || expression.trim().isEmpty() )
+                continue;
+
             if( findFileGeneratorFunctions( output ) != null )
                 result.add( output );
 

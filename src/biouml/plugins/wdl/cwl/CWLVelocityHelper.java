@@ -41,6 +41,8 @@ public class CWLVelocityHelper extends WorkflowVelocityHelper
     public String getCleanExpression(Node node)
     {
         String expression = getExpression( node );
+        if( expression == null )
+            return "";
         expression = expression.replace( ".", "/" );
         Node source = WorkflowUtil.getSource( node );
         if( source == null || WorkflowUtil.isExternalParameter( source ) )
@@ -52,6 +54,15 @@ public class CWLVelocityHelper extends WorkflowVelocityHelper
     public String getOutputSource(Node output)
     {
         String source = getExpression( output );
+        if( source == null )
+        {
+            // the output port may have no expression (EXPRESSION_INFO attribute missing or empty);
+            // fall back to the connected call output, i.e. step/output
+            Node callOutput = WorkflowUtil.findCallOutputSource( output );
+            if( callOutput == null )
+                return "";
+            source = getCallName( callOutput.getCompartment() ) + "." + getName( callOutput );
+        }
         source = source.replace( ".", "/" );
         return source;
     }
