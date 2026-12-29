@@ -6518,6 +6518,7 @@ function WDLViewPart()
             _this.needUpdate["wdl"] = true;
             _this.needUpdate["nextflow"] = true;
 			_this.needUpdate["cwl"] = true;
+            setToolbarButtonEnabled(_this.runAction, true);
         },
         function(data)
         {
@@ -6536,7 +6537,14 @@ function WDLViewPart()
         {
             _this.diagram.setChanged(true);
             _this.diagram.updateDocumentView();
-            //TODO: call diagram2wdlActionClick to update all parts?
+            for(var t of ["wdl", "nextflow", "cwl"])
+            {
+                if(t != _this.type)
+                {
+                    _this.scriptEditor[t].editor.setValue(resources.vpWDLUpdateMessage.replace("{type}", _this.type));
+                    _this.needUpdate[t] == true;
+                }                    
+            }
         },
         function(data)
         {
@@ -6547,6 +6555,7 @@ function WDLViewPart()
     this.runActionClick = function()
     {
         var settings = convertDPSToJSON(_this.settingsPane.getModel());
+        setToolbarButtonEnabled(_this.runAction, false);
         queryBioUML("web/wdl/run",
         {
             de: _this.diagram.completeName,
@@ -6557,10 +6566,12 @@ function WDLViewPart()
             openBranch(data.values.result);
             _this.mainLogDiv.show();
             updateLog(_this.mainLogDiv,data.values.log);
+            setToolbarButtonEnabled(_this.runAction, true);
         },
         function(data)
         {
             logger.error(data.message);
+            setToolbarButtonEnabled(_this.runAction, true);
         });
     };
     

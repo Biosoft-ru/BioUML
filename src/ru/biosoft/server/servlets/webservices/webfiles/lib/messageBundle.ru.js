@@ -636,6 +636,8 @@ var resourcesRU = {
 
     vpExperimentsSaved: "Эксперимент {expname} сохранен",
     
+    vpWDLUpdateMessage: "Диаграмма была изменена применением скрипта {type}. Пожалуйста, обновите содержимое этой вкладки скрипта, нажав на кнопку 'Update WDL from Diagram' на панели инструментов.",
+    
     vpTabLogsTitle: "Журнал",
     vpTabLogsUnavailable: "Журнал отсутствует",
     vpTabLogsRefresh: "Обновить",    
