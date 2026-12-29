@@ -76,9 +76,20 @@ public class WorkflowVelocityHelper
     public List<Compartment> getWorkflows()
     {
         List<Compartment> result =  WorkflowUtil.getWorkflows( diagram );
-        if( !WorkflowUtil.hasOnlyTasks(diagram) )
-            result.add(diagram);
+        // The diagram acts as a workflow only when it carries its own workflow elements at the root,
+        // or when there are no named workflow compartments at all. Otherwise (e.g. a diagram imported
+        // from a nextflow script with an anonymous entry workflow, whose content lives in named
+        // workflow compartments) it would be rendered as an empty 'workflow {}' block.
+        if( !WorkflowUtil.hasOnlyTasks( diagram ) && ( result.isEmpty() || hasRootWorkflowElements( diagram ) ) )
+            result.add( diagram );
         return result;
+    }
+
+    protected boolean hasRootWorkflowElements(Compartment c)
+    {
+        return c.stream( Node.class ).anyMatch( n -> WorkflowUtil.isCall( n ) || WorkflowUtil.isCycle( n )
+                || WorkflowUtil.isConditional( n ) || WorkflowUtil.isExpression( n )
+                || WorkflowUtil.isExternalParameter( n ) || WorkflowUtil.isExternalOutput( n ) );
     }
 
     /**

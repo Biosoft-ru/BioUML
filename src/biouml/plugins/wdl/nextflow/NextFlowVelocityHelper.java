@@ -212,7 +212,10 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
 
     public String getCommandType(Compartment task)
     {
-        return WorkflowUtil.getCommandType( task );
+        String type = WorkflowUtil.getCommandType( task );
+        // diagrams imported without a command type (e.g. by the CWL parser before it set one)
+        // would otherwise render a literal '$scriptType:' directive in the generated script
+        return type == null || type.isEmpty() ? CommandInfo.TYPE_SCRIPT : type;
     }
 
     public boolean commandNeedsQuotes(String type)
@@ -233,7 +236,15 @@ public class NextFlowVelocityHelper extends WorkflowVelocityHelper
     /** Use the same preprocessed diagram as the named workflow declaration. */
     public String getEntryWorkflowName()
     {
-        return getNextflowCallableName( diagram );
+        String name = getNextflowCallableName( diagram );
+        if( name != null && !name.isEmpty() )
+            return name;
+        // anonymous main workflow (e.g. imported from a nextflow script with an anonymous entry
+        // workflow): call the single named workflow instead of rendering an empty name
+        List<Compartment> workflows = WorkflowUtil.getWorkflows( diagram );
+        if( workflows.size() == 1 )
+            return getNextflowCallableName( workflows.get( 0 ) );
+        return name;
     }
 
     public List<Node> getEntryParameters()

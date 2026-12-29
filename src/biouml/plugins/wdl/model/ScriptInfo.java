@@ -27,6 +27,11 @@ public class ScriptInfo
         workflows.put(workflow.getName(), workflow);
     }
 
+    public void removeWorkflow(String name)
+    {
+        workflows.remove(name);
+    }
+
     public void addTask(TaskInfo task)
     {
         tasks.put(task.getName(), task);

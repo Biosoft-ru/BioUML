@@ -165,6 +165,17 @@ public class NextFlowImporter
             else
                 scriptInfo.addWorkflow( workflowInfo );
         }
+        // Generated scripts declare a named workflow plus an anonymous entry workflow that only calls it.
+        // In that case treat the named workflow as the main one: leaving the anonymous entry as main
+        // would store an empty WORKFLOW_NAME on the diagram and break later generation.
+        WorkflowInfo anonymousMain = scriptInfo.getMainWorkflow();
+        Set<String> workflowNames = scriptInfo.getWorkflowNames();
+        if( anonymousMain != null && anonymousMain.getName().isEmpty() && workflowNames.size() == 1 )
+        {
+            String namedWorkflow = workflowNames.iterator().next();
+            scriptInfo.setMainWorkflow( scriptInfo.getWorkflow( namedWorkflow ) );
+            scriptInfo.removeWorkflow( namedWorkflow );
+        }
         for( String param : getParams( nodes ) )
         {
             InputInfo inputInfo = parseParam( param );

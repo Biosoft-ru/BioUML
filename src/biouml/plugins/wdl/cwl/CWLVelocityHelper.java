@@ -96,7 +96,17 @@ public class CWLVelocityHelper extends WorkflowVelocityHelper
         // Do not split a shell program into commands: indentation and empty lines
         // can be significant, in particular inside a here-document.
         String script = interpolate( getCommand( task ), task, false );
-        return Arrays.asList( script.split( "\\r\\n|\\r|\\n", -1 ) );
+        // cwl.vm prepends 'set -e' to the valueFrom; drop stored ones (e.g. imported from
+        // CWL text whose valueFrom already had it) so they don't duplicate or accumulate
+        // over import/generate round trips
+        List<String> result = new ArrayList<>();
+        for( String line : script.split( "\\r\\n|\\r|\\n", -1 ) )
+        {
+            if( line.trim().equals( "set -e" ) )
+                continue;
+            result.add( line );
+        }
+        return result;
     }
 
     private String interpolate(String text, Compartment task, boolean glob)

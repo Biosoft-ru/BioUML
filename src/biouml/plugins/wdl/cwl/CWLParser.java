@@ -22,6 +22,7 @@ import biouml.plugins.wdl.WorkflowUtil;
 import biouml.plugins.wdl.diagram.DiagramGenerator;
 import biouml.plugins.wdl.diagram.WDLConstants;
 import biouml.plugins.wdl.diagram.WDLDiagramType;
+import biouml.plugins.wdl.model.CommandInfo;
 import biouml.standard.type.DiagramInfo;
 import biouml.standard.type.Stub;
 import one.util.streamex.StreamEx;
@@ -71,6 +72,10 @@ public class CWLParser
                 throw new Exception( "Unknown class: " + getString( map, "class" ) );
         }
         createRelations();
+        // same as DiagramGenerator.generateDiagram: in a workflow diagram the tasks are
+        // represented by their calls, so hide the task compartments from the view
+        if( !WorkflowUtil.hasOnlyTasks( diagram ) )
+            diagram.recursiveStream().select( Node.class ).filter( n -> WorkflowUtil.isTask( n ) ).forEach( n -> n.setVisible( false ) );
         diagram.setNotificationEnabled( true );
         return diagram;
     }
@@ -113,6 +118,10 @@ public class CWLParser
             String type = getString( output, "type", "" );
             Map outputBinding = getMap( output, "outputBinding" );
             String expression = getString( outputBinding, "glob", "" );
+            // the glob is stored as a BioUML expression; a bare string must be quoted,
+            // otherwise generated scripts render 'path hello.txt' (a variable reference)
+            if( !expression.isEmpty() && expression.charAt( 0 ) != '\'' && expression.charAt( 0 ) != '"' )
+                expression = "\"" + expression + "\"";
             String portId = generateUniqueName( task, outputName );
             Node port = DiagramGenerator.addPort( portId, WDLConstants.OUTPUT_TYPE, outputCount, task );
             WorkflowUtil.setName( port, outputName );
@@ -123,6 +132,8 @@ public class CWLParser
 
         String command = processCommand( baseCommand, arguments, inputs );
         WorkflowUtil.setCommand( task, command );
+        // without a command type the nextflow template renders a literal '$scriptType:' directive
+        WorkflowUtil.setCommandType( task, CommandInfo.TYPE_SCRIPT );
 
         int maxPorts = Math.max( inputCount, outputCount );
         int height = Math.max( 50, 24 * maxPorts + 8 );
@@ -261,6 +272,9 @@ public class CWLParser
         call.setNotificationEnabled( false );
         WorkflowUtil.setTaskRef( call, taskRef );
         WorkflowUtil.setCallName( call, name );
+        // the model name carries a uniqueness suffix (e.g. sayCWLHello_1) because the task
+        // occupies the plain name; display the step name itself, like DiagramGenerator.createCallNode does
+        call.setTitle( name );
         int inputCount = 0;
         for( String inKey : inMap.keySet() )
         {
